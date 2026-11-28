@@ -39,3 +39,7 @@ python -m unittest discover -s tests -v
 ```
 
 同一スキーマの模擬 DB で重複所属・日本語・キャッシュ欠落・WAL・DB 本体不変・不存在 DB 非作成を検証済み。実際の Windows/VRCX DB は未検証。実データで件数や取得内容を確認してから、Go への移植、アーカイブ保存とショートカット生成に進む。
+
+## 今後の配置方針
+
+現行 PoC の出力は取得元のテーブルを結合した抽出データであり、厳密な生 DB ではない。取得済み JSON を保持して再利用できる入力とし、製品では外部取得原本（data/raw/）、正規化されたワールド情報（data/worlds/）、ユーザー編集（favorites/）、派生生成物（data/cache/、data/reports/）を分離する。現在の PoC は自動配置・再取り込みをまだ実装していない。[配布・データ配置](distribution.md) を参照。
