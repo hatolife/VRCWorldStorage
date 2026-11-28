@@ -20,7 +20,7 @@ VRChat のお気に入り枠には上限があり、VRC+ の利用者でも多�
 
 ## 開発方針
 
-Go 製 CLI（仮の実行ファイル名: vrcws.exe）と起動用 BAT ファイルを中心に、専用 GUI なしで使えることを目指す。ファイルベースの永続化を採用し、Git は任意とする。Chrome 等の特定ブラウザーには依存しない。
+Go 製 CLI（仮の実行ファイル名: vrcws.exe）と起動用 BAT ファイルを中心に、専用 GUI なしで使えることを目指す。ファイルベースの永続化を採用し、Git は任意とする。Chrome 等の特定ブラウザーには依存しない。開発用の簡易設定 UI はローカルブラウザーで提供する方針。
 
 ## 開発状況
 
@@ -32,6 +32,7 @@ Go 製 CLI（仮の実行ファイル名: vrcws.exe）と起動用 BAT ファイ
 - [設計思想](docs/design-philosophy.md)
 - [アーキテクチャ](docs/architecture.md)
 - [データ形式](docs/data-format.md)
+- [設定設計・開発用設定 UI](docs/configuration.md)
 - [同期設計](docs/synchronization.md)
 - [認証・API 通信](docs/authentication.md)
 - [関連製品と参考資料](docs/related-projects.md)

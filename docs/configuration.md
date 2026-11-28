@@ -1,0 +1,94 @@
+# 設定設計・開発用設定 UI（暫定案）
+
+設計の進行に合わせて項目を追加する。対応機能が未実装の設定は先行して有効にしない。
+
+## 設定と状態の区別
+
+| 種別 | 暫定配置 | 内容 |
+| --- | --- | --- |
+| 一般設定 | config.json | 更新方針・表示・通信・取り込み元 |
+| グループ対応 | data/groups.json | 同期するフォルダとリモートグループ |
+| 永続データ | favorites/、data/worlds/ | 分類・ワールド情報・画像・メモ |
+| 同期状態 | data/sync/ | 基準状態・復旧情報 |
+| 生成物 | cache/、reports/ | アイコン・索引・HTML |
+
+認証情報は一般設定、UI、ログ、Git に混入させない。認証方式は別途検証する。データルートは CLI 引数（例: --root）で指定する候補。config.json 自身の配置先をその中に保存しない。固定のディレクトリ構成は必要性が出るまで設定可能にしない。
+
+## 設定候補
+
+| キー候補 | 初期値・方針案 |
+| --- | --- |
+| schemaVersion | 1。通常編集不可 |
+| general.language | ja。多言語対応時に追加 |
+| shortcut.customIcon | true |
+| shortcut.iconSize | 256。Explorer PoC 後に確定 |
+| shortcut.renameOnWorldNameChange | false |
+| archive.saveWorldImage | true。サムネイル以外の追加画像 |
+| archive.refreshAfter | 720h（30 日、暫定）。明示更新時の対象判定 |
+| sync.allowRemoteWrite | false。開発用の追加安全装置候補。true でも明示的適用が必須 |
+| import.vrcxPath | 空なら自動検出候補 |
+| import.vrcx0Path | 空なら自動検出候補 |
+| api.timeout | 30s（暫定） |
+| api.requestInterval | API 検証後。制限は無効化不可 |
+| log.level | info |
+| log.fileEnabled | true |
+| git.enabled | 将来候補・既定 false。現段階では実装不要 |
+
+ワールド詳細・サムネイルの永続保存、取得失敗時の既存情報保持は必須機能とし、無効化設定を設けない。グループ容量・種別、ログイン状態、Git の存在などは実行時の検出対象であって設定ではない。競合時は停止を初期方針とし、同期前のバックアップ、容量・競合・アカウント検証、明示的適用、適用後の再取得は無効化できない。
+
+## Git
+
+初期版では Git がなくてもすべての機能を利用でき、アプリは git init / add / commit / push を呼ばない。PATH 上の Git 検出や初回起動時の利用確認も現段階では不要。手動での Git 管理を妨げない。
+
+将来連携を追加する場合は Git の検出結果と利用許可を区別する。検出だけで git.enabled を有効にしない。リモート送信も別に明示する。
+
+## 設定ファイルの例
+
+キー名・数値は暫定であり、対応機能の実装時に確定する。
+
+```json
+{
+	"schemaVersion": 1,
+	"shortcut": {
+		"customIcon": true,
+		"iconSize": 256,
+		"renameOnWorldNameChange": false
+	},
+	"archive": {
+		"saveWorldImage": true,
+		"refreshAfter": "720h"
+	},
+	"sync": {
+		"allowRemoteWrite": false
+	},
+	"import": {
+		"vrcxPath": "",
+		"vrcx0Path": ""
+	},
+	"api": {
+		"timeout": "30s"
+	},
+	"log": {
+		"level": "info",
+		"fileEnabled": true
+	}
+}
+```
+
+## 共通設定処理
+
+Go の型定義・既定値・検証・説明を共通化する。組み込み既定値、設定ファイル、明示 CLI 引数の順で上書きし、CLI 上書きはその実行に限定する。破損・未知のスキーマやキーを黙って置換しない。検証済みデータだけを一時ファイル経由で保存し、並行編集時はハッシュ等で競合を検出する。グループ対応では相対パスの逸脱、重複、フォルダ消失を検証する。複数ファイルは個別保存を基本とする。
+
+## 開発用の簡易 UI
+
+    vrcws --root "D:/VRCWorldStorage" config show
+    vrcws --root "D:/VRCWorldStorage" config validate
+    vrcws --root "D:/VRCWorldStorage" config ui
+
+「設定を開く.bat」から起動可能にする。Go の net/http、html/template、embed 等を使う候補。標準ブラウザーで、データルート・現在値・既定値・説明、カテゴリ別フォーム、グループ対応、JSON、検証結果・変更差分を表示する。保存、再読込、初期値への復元、終了を用意する。未実装項目を有効な機能と誤認させない。設定編集で VRChat API を呼ばず、同期適用や任意コマンド実行を行わない。
+
+config ui 実行時のみ 127.0.0.1 の一時ポートで待ち受ける。LAN 公開、外部 CDN、常駐、特定ブラウザーは不要。Host / Origin 検証、起動ごとの推測困難なセッション、CSRF 対策、サーバー側入力検証を設ける。書き込みは明示的な POST 等に限定する。終了ボタンまたは CLI 終了でサーバーを停止する。タブを閉じただけで停止すると仮定しない。
+
+## 試験
+
+既定値、設定欠損・破損、未知キー、範囲外、並行編集、保存失敗、CLI と UI の一致、認証なしの動作、外部 Origin の拒否、サーバー終了を検証する。最初は少数の実装済み設定から始め、必要に応じて追加する。

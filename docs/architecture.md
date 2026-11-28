@@ -19,6 +19,8 @@
 
     cmd/vrcws/
     internal/app/
+    internal/config/
+    internal/settingsui/
     internal/storage/
     internal/favorites/
     internal/archive/
@@ -45,6 +47,8 @@ VRChat クライアントを固有のファイル構造から独立させる。�
 | コマンド | 概要 |
 | --- | --- |
 | init | データルート初期化 |
+| config show / validate | 設定の確認・検証 |
+| config ui | 開発用のローカル設定 UI を起動 |
 | import-vrcx / import-vrcx0 | 既存データ取り込み |
 | scan / verify | ローカル走査・検証 |
 | pull | リモート状態取得・安全な取り込み |
@@ -57,3 +61,7 @@ VRChat クライアントを固有のファイル構造から独立させる。�
 | login / logout | 認証 PoC 後に必要に応じて決定 |
 
 BAT は実行ファイルの場所とデータルートを明示し、空白・日本語パスを扱い、終了コードを伝える。実行例は未実装。CLI と GUI の両方が同じデータを利用し、同時書き込みは排他する。
+
+## 開発用設定 UI
+
+設定読み込み・既定値・検証・保存は CLI と UI で共通化する。`config ui` の実行時だけループバックの一時 HTTP サーバーを起動し、標準ブラウザーでフォームと JSON を確認・編集する。通常の CLI 実行やオフライン編集にはブラウザーもサーバーも不要。詳細は [設定設計](configuration.md)。
