@@ -17,7 +17,7 @@
 
 その他の候補: [VRC World Shelf](https://vrcws.app/)、[VRCNext](https://booth.pm/ja/items/8691505)、[VRCXF](https://booth.pm/ja/items/9206128)、[VRC Companion](https://booth.pm/ja/items/9004904)。機能詳細は必要時に追加調査する。
 
-既存製品の存在を否定するのではなく、ファイルを正本とし Explorer で分類、選択的な差分同期、画像を含む永続保存を一つの独立ツールで両立することを目指す。特定ブラウザーや VRCX の常駐は要求しない。
+既存製品の存在を否定するのではなく、ファイルを正本とし Explorer で分類、全公式グループの比較に基づく差分同期、画像を含む永続保存を一つの独立ツールで両立することを目指す。特定ブラウザーや VRCX の常駐は要求しない。
 
 ## VRCX からの取り込み
 
@@ -64,4 +64,4 @@ DB 読み取りによる移行を優先候補とするが、実スキーマと�
 - [OpenAPI 仕様](https://github.com/vrchatapi/specification)
 - [Creator Guidelines](https://hello.vrchat.com/creator-guidelines)
 
-参考実装の考え方を学ぶこととコードを直接流用することを区別する。VRCX-0 は GPL-3.0、VRC Worlds Manager v2 は MIT とされているが、利用前に対象リビジョンの LICENSE と依存関係を確認する。本プロジェクト自身のライセンスは未決定。第三者コードはこの資料作成時点では流用していない。
+参考実装の考え方を学ぶこととコードを直接流用することを区別する。VRCX-0 は GPL-3.0、VRC Worlds Manager v2 は MIT とされているが、利用前に対象リビジョンの LICENSE と依存関係を確認する。本プロジェクト自身は MIT ライセンス。GPL 等のコードを直接流用する場合はライセンス適合性を別途確認し、適合しないコードは取り込まない。第三者コードはこの資料作成時点では流用していない。

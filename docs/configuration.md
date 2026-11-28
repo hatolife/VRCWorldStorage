@@ -27,7 +27,7 @@
 | shortcut.renameOnWorldNameChange | false |
 | archive.saveWorldImage | true。サムネイル以外の追加画像 |
 | archive.refreshAfter | 将来候補。更新チェック間隔は未決定。初期の通常取得は未取得分を優先し、既存情報の更新は明示的に行う案 |
-| favorites.largeChangeWarning | 将来候補。変更件数・割合の閾値は検証後に決定。構造エラーの検証は無効化しない |
+| favorites.largeChangeWarning | 初期から警告機能は必要。閾値の設定項目化は将来候補。構造エラーの検証は無効化しない |
 | sync.allowRemoteWrite | false。開発用の追加安全装置候補。true でも明示的適用コマンドが必須。通常の対話確認は初期不要 |
 | import.vrcxPath | 空なら自動検出候補 |
 | import.vrcx0Path | 空なら自動検出候補 |
