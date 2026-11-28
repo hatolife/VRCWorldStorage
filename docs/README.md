@@ -6,6 +6,7 @@
 | [common/requirements.md](common/requirements.md) | 全体要求・各段階の要件を識別する共通索引 |
 | [common/roadmap.md](common/roadmap.md) | 開発全体の段階と順序 |
 | [initial/policy.md](initial/policy.md) | 初期実装に限定する方針 |
+| [initial/development-rules.md](initial/development-rules.md) | 初期限定の開発ルール・必須事項と推奨原則 |
 | [initial/implementation-plan.md](initial/implementation-plan.md) | 現在の実装作業・依存関係・確認ゲート |
 | [future](future/README.md) | 初期以降の方向性・拡張候補 |
 | [research](research/related-projects.md) | 調査・PoC の根拠。確定仕様ではない |
