@@ -48,6 +48,7 @@ VRChat クライアントを固有のファイル構造から独立させる。�
 | 同期計画・適用・復旧 | sync plan / sync apply / sync recover |
 | ローカル構造の検証・復元 | favorites verify / favorites checkpoint / favorites restore（候補） |
 | キャッシュ操作 | cache rebuild / cache clear（必要時のみ） |
+| 以前のお気に入りの閲覧・再登録 | favorites former / favorites readd（候補） |
 | 過去ビルドの取得原本の再利用 | raw reuse（探索・検証・コピー。正本への取り込みは別処理） |
 
 中間結果は必要に応じて標準出力の JSON またはファイルに出力し、診断は標準エラーへ分離する。共通ライブラリを再利用し、まとめて実行するコマンドや BAT も提供可能とする。認証状態や安全な更新処理を維持するため、分割しない方が合理的な処理は一体化してよい。
