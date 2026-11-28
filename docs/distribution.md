@@ -22,11 +22,14 @@ GitHub Releases から Windows 用 ZIP を取得し、任意のフォルダに�
         07 - ワールド図鑑を開く.bat
         08 - 設定を開く.bat
         favorites/
+            VRChat/
+            Local/
         data/
             config.json
             raw/
             worlds/
             groups.json
+            recovery/
             sync/
             cache/
             reports/

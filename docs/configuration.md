@@ -7,7 +7,8 @@
 | 種別 | 暫定配置 | 内容 |
 | --- | --- | --- |
 | 一般設定 | data/config.json | 更新方針・表示・通信・取り込み元 |
-| グループ対応 | data/groups.json | 同期するフォルダとリモートグループ |
+| グループ対応 | data/groups.json | VRChat/ 直下の公式グループとの対応 |
+| ローカル復元情報 | data/recovery/favorites/ | 最後に確定した正常な分類（暫定） |
 | 永続データ | favorites/、data/worlds/ | 分類・ワールド情報・画像・メモ |
 | 同期状態 | data/sync/ | 基準状態・復旧情報 |
 | 取得原本 | data/raw/ | 外部取得済みの再利用可能な入力 |
@@ -26,6 +27,7 @@
 | shortcut.renameOnWorldNameChange | false |
 | archive.saveWorldImage | true。サムネイル以外の追加画像 |
 | archive.refreshAfter | 将来候補。更新チェック間隔は未決定。初期の通常取得は未取得分を優先し、既存情報の更新は明示的に行う案 |
+| favorites.largeChangeWarning | 将来候補。変更件数・割合の閾値は検証後に決定。構造エラーの検証は無効化しない |
 | sync.allowRemoteWrite | false。開発用の追加安全装置候補。true でも明示的適用が必須 |
 | import.vrcxPath | 空なら自動検出候補 |
 | import.vrcx0Path | 空なら自動検出候補 |

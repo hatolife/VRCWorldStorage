@@ -46,6 +46,7 @@ VRChat クライアントを固有のファイル構造から独立させる。�
 | アイコン・ショートカット生成 | icon generate / shortcut generate |
 | ローカル分類の走査・検証 | favorites scan / favorites verify |
 | 同期計画・適用・復旧 | sync plan / sync apply / sync recover |
+| ローカル構造の検証・復元 | favorites verify / favorites checkpoint / favorites restore（候補） |
 | キャッシュ操作 | cache rebuild / cache clear（必要時のみ） |
 | 過去ビルドの取得原本の再利用 | raw reuse（探索・検証・コピー。正本への取り込みは別処理） |
 
@@ -58,7 +59,8 @@ VRChat クライアントを固有のファイル構造から独立させる。�
 ## インターフェース候補
 
 - WorldStore: ID で取得・安全に更新・列挙する。通常処理に削除を含めない。
-- FavoriteScanner: ファイルからグループ別の ID 集合を構成し、問題を報告する。
+- FavoriteScanner: VRChat 同期領域と Local 専用領域を区別し、構造とグループ別の ID 集合を検証する。
+- FavoriteGuard: 直近の正常な分類との差分と異常を検出し、復元計画を作る。リモート同期の基準状態とは分離する。
 - Importer: 外部データを読み取り、正規化されたワールド情報・分類を返す。
 - RemoteClient: アカウント確認、グループと上限取得、お気に入り取得・追加・削除、ワールド取得。
 - Planner: Base / Local / Remote から副作用なしに計画を生成する。
