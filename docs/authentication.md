@@ -1,0 +1,49 @@
+# 認証・VRChat API（検討中）
+
+## 方針
+
+VRCX / VRCX-0 を通常動作の仲介にせず、独立した API クライアントで VRChat と通信する方向。認証と通信の実装は未決定。ローカル編集、取り込み、閲覧、同期計画の純粋計算は認証なしで動作させる。
+
+VRChat 自身が使用する API は一般開発者向けの安定した公式 SDK/API ではなく、コミュニティの仕様書や SDK は非公式。仕様変更や利用条件の変更を考慮する。
+
+公式の [Creator Guidelines](https://hello.vrchat.com/creator-guidelines) と [Terms of Service](https://hello.vrchat.com/legal) を実装前に再確認する。認証情報・セッション情報の要求や保存に関する制約を尊重する。暗号化保存やプロセス分離だけではその制約は解消しない。認証方式が適合することを確認できるまで、実アカウントへの書き込みは実施しない。
+
+## 認証方式の候補
+
+| 方式 | 検討事項 |
+| --- | --- |
+| 実行時認証・メモリ保持 | 再実行時の利便性とガイドライン適合性 |
+| 公式サイトのログイン活用 | 正規の連携手段の有無、CLI からの利用可能性 |
+| OS の資格情報保護機構 | 技術的には候補だが保存に関する規約上の問題が残る |
+| 認証・通信用 CLI の分離 | 他機能から認証を隔離、再利用性と配布の複雑さ |
+| VRCX-0 MCP 等 | 機能不足と実行時依存。PoC の比較候補 |
+
+特定ブラウザーへの依存、他アプリからの認証 Cookie 抽出、平文での秘密保存は避ける。認証情報を標準出力、コマンドライン引数、ログ、Git、同期 JSON に流さない。セッション維持・失効・2FA・ログアウトの仕様を調査する。
+
+## 必要な API 候補
+
+ベース URL 候補: https://api.vrchat.cloud/api/1
+
+| HTTP | パス | 用途 |
+| --- | --- | --- |
+| GET | /auth/user | アカウント・認証状態確認 |
+| GET | /auth/user/favoritelimits | 容量取得 |
+| GET | /favorite/groups | グループ一覧 |
+| GET | /favorites | お気に入りレコード一覧 |
+| POST | /favorites | お気に入り追加 |
+| DELETE | /favorites/{favoriteId} | お気に入り削除 |
+| GET | /worlds/favorites | お気に入りワールド詳細 |
+| GET | /worlds/{worldId} | ワールド詳細 |
+| PUT | /favorite/group/{type}/{group}/{userId} | グループ設定変更（必要時） |
+
+上記は既存ソースからの調査候補。実機・最新仕様でパラメータと VRC+ 種別を確認する。グループ名更新は初期必須機能としない。
+
+## 通信共通処理
+
+適切な User-Agent、ページネーション、キャッシュ、タイムアウト、キャンセル、低頻度の通信、429 と Retry-After、401 の認証失効、403/404 の取得不可、5xx のバックオフを扱う。書き込みの再送は状態確認を伴う。画像取得先は HTTPS と許可された配信元を検証する。
+
+参照: [VRChat API Community](https://vrchat.community/)、[Go SDK](https://github.com/vrchatapi/vrchatapi-go)、[OpenAPI 仕様](https://github.com/vrchatapi/specification)、[VRCX の favorite.ts](https://github.com/vrcx-team/VRCX/blob/master/src/api/favorite.ts)。
+
+## 未解決事項
+
+ガイドラインに適合する認証経路、CLI を跨ぐセッション再利用、Go SDK の対応状況、実際の VRC+ グループ上限と識別子、非公開ワールドの一覧取得、適切なリクエスト頻度。認証の PoC を早期に行い、成立しない場合もオフライン機能は独立して開発できるようにする。
