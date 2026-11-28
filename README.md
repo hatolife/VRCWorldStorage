@@ -32,6 +32,8 @@ Go 製 CLI（仮の実行ファイル名: vrcws.exe）と起動用 BAT ファイ
 
 ## 開発資料
 
+開発エージェントは作業開始時に [AGENTS.md](AGENTS.md) を参照する。現在の開発段階は初期実装（v0.0.1）。
+
 - [資料の構成と適用範囲](docs/README.md)
 - [初期実装方針](docs/initial/policy.md)
 - [初期実装の開発ルール](docs/initial/development-rules.md)
