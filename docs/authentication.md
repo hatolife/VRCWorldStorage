@@ -44,6 +44,10 @@ VRChat 自身が使用する API は一般開発者向けの安定した公式 S
 
 参照: [VRChat API Community](https://vrchat.community/)、[Go SDK](https://github.com/vrchatapi/vrchatapi-go)、[OpenAPI 仕様](https://github.com/vrchatapi/specification)、[VRCX の favorite.ts](https://github.com/vrcx-team/VRCX/blob/master/src/api/favorite.ts)。
 
+## 公式サイトのページ保存
+
+認証機能が成立した後、既存のお気に入り全件のワールドページ情報を保存する機能を検討する。認証方法と利用条件を確認し、許容された取得手段に限る。公式サイトが動的描画する情報、ページ初期 HTML と実際の表示内容、関連 JSON・画像の取得範囲、認証情報の混入防止、低頻度通信・中断再開を検証する。HTML 保存のみで表示内容が再現できるとは限らない。初期は原本保存を優先し、HTML 解析・専用閲覧は別機能とする。詳細は [データ形式](data-format.md)。
+
 ## 未解決事項
 
 ガイドラインに適合する認証経路、CLI を跨ぐセッション再利用、Go SDK の対応状況、実際の VRC+ グループ上限と識別子、非公開ワールドの一覧取得、適切なリクエスト頻度。認証の PoC を早期に行い、成立しない場合もオフライン機能は独立して開発できるようにする。

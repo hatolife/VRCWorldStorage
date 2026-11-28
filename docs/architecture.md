@@ -43,6 +43,8 @@ VRChat クライアントを固有のファイル構造から独立させる。�
 | 保存形式への変換・取り込み | archive import |
 | VRChat 側の状態取得 | remote favorites list / remote groups list |
 | ワールド情報・画像取得 | world fetch / image fetch |
+| 公式サイトのページ原本保存 | world page fetch（認証実装後の候補） |
+| 保存済みページからの情報抽出 | world page parse（後続拡張候補） |
 | アイコン・ショートカット生成 | icon generate / shortcut generate |
 | ローカル分類の走査・検証 | favorites scan / favorites verify |
 | 同期計画・適用・復旧 | sync plan / sync apply / sync recover |
@@ -86,7 +88,7 @@ VRChat クライアントを固有のファイル構造から独立させる。�
 | diff | 同期計画作成と表示 |
 | sync / sync --apply | 計画・読み取りと明示適用を分離。初期は適用時の通常確認不要。安全上の例外は別途検証 |
 | update-worlds | 未取得・古いワールド情報を更新 |
-| report | ローカル閲覧ページ生成 |
+| report | ローカル閲覧ページ生成（将来候補） |
 | repair | アイコン等の再生成 |
 | backup / restore | 同期のバックアップ・復旧 |
 | login / logout | 認証 PoC 後に必要に応じて決定 |
