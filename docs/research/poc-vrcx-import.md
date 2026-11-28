@@ -42,4 +42,4 @@ python -m unittest discover -s tests -v
 
 ## 今後の配置方針
 
-現行 PoC の出力は取得元のテーブルを結合した抽出データであり、厳密な生 DB ではない。取得済み JSON を保持して再利用できる入力とし、製品では外部取得原本（data/raw/）、正規化されたワールド情報（data/worlds/）、ユーザー編集（favorites/）、派生生成物（data/cache/、data/reports/）を分離する。現在の PoC は自動配置・再取り込みをまだ実装していない。[配布・データ配置](distribution.md) を参照。
+現行 PoC の出力は取得元のテーブルを結合した抽出データであり、厳密な生 DB ではない。取得済み JSON を保持して再利用できる入力とし、製品では外部取得原本（data/raw/）、正規化されたワールド情報（data/worlds/）、ユーザー編集（favorites/）、派生生成物（data/cache/、data/reports/）を分離する。現在の PoC は自動配置・再取り込みをまだ実装していない。[配布・データ配置](../initial/distribution.md) を参照。

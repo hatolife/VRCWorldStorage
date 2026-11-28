@@ -1,5 +1,7 @@
 # アーキテクチャ（暫定案）
 
+適用範囲: 初期実装（将来候補への言及は拡張点・比較用）。[初期方針](policy.md) と [設計思想](../philosophy/README.md) を参照。
+
 ## 全体構成
 
     Windows Explorer / BAT / CLI（将来は GUI も）

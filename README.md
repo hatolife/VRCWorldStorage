@@ -32,18 +32,22 @@ Go 製 CLI（仮の実行ファイル名: vrcws.exe）と起動用 BAT ファイ
 
 ## 開発資料
 
-- [要求仕様](docs/requirements.md)
-- [設計思想](docs/design-philosophy.md)
-- [アーキテクチャ](docs/architecture.md)
-- [データ形式](docs/data-format.md)
-- [配布ZIP・データ配置・バージョン間の再利用](docs/distribution.md)
-- [設定設計・開発用設定 UI](docs/configuration.md)
-- [同期設計](docs/synchronization.md)
-- [認証・API 通信](docs/authentication.md)
-- [関連製品と参考資料](docs/related-projects.md)
-- [開発計画・検証項目](docs/roadmap.md)
-- [実装実行計画・確認ゲート](docs/implementation-plan.md)
-- [VRCX ローカルお気に入り取得 PoC](docs/poc-vrcx-import.md)
+- [資料の構成と適用範囲](docs/README.md)
+- [初期実装方針](docs/initial/policy.md)
+- [将来実装方針](docs/future/README.md)
+
+- [要求仕様](docs/common/requirements.md)
+- [設計思想](docs/philosophy/README.md)
+- [アーキテクチャ](docs/initial/architecture.md)
+- [データ形式](docs/initial/data-format.md)
+- [配布ZIP・データ配置・バージョン間の再利用](docs/initial/distribution.md)
+- [設定設計・開発用設定 UI](docs/initial/configuration.md)
+- [同期設計](docs/initial/synchronization.md)
+- [認証・API 通信](docs/initial/authentication.md)
+- [関連製品と参考資料](docs/research/related-projects.md)
+- [開発計画・検証項目](docs/common/roadmap.md)
+- [実装実行計画・確認ゲート](docs/initial/implementation-plan.md)
+- [VRCX ローカルお気に入り取得 PoC](docs/research/poc-vrcx-import.md)
 
 VRChat の非公式ツールとして開発する。VRChat の利用規約・ガイドラインを尊重する。個人の保存データや認証情報をこのソースコードリポジトリに含めない。
 
