@@ -25,7 +25,7 @@
 | shortcut.iconSize | 256。Explorer PoC 後に確定 |
 | shortcut.renameOnWorldNameChange | false |
 | archive.saveWorldImage | true。サムネイル以外の追加画像 |
-| archive.refreshAfter | 720h（30 日、暫定）。明示更新時の対象判定 |
+| archive.refreshAfter | 将来候補。更新チェック間隔は未決定。初期の通常取得は未取得分を優先し、既存情報の更新は明示的に行う案 |
 | sync.allowRemoteWrite | false。開発用の追加安全装置候補。true でも明示的適用が必須 |
 | import.vrcxPath | 空なら自動検出候補 |
 | import.vrcx0Path | 空なら自動検出候補 |
@@ -56,8 +56,7 @@
 		"renameOnWorldNameChange": false
 	},
 	"archive": {
-		"saveWorldImage": true,
-		"refreshAfter": "720h"
+		"saveWorldImage": true
 	},
 	"sync": {
 		"allowRemoteWrite": false
