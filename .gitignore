@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+/vrcx-favorites.json
+/vrcx-favorites-*.json
