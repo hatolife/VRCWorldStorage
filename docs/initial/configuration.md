@@ -35,7 +35,8 @@
 | import.vrcx0Path | 空なら自動検出候補 |
 | api.timeout | 30s（暫定） |
 | api.requestInterval | API 検証後。制限は無効化不可 |
-| log.level | info |
+| log.consoleLevel | info。stderr の表示レベル |
+| log.fileLevel | trace。詳細ファイルログのレベル |
 | log.fileEnabled | true |
 | git.enabled | 将来候補・既定 false。現段階では実装不要 |
 
@@ -73,7 +74,8 @@
 		"timeout": "30s"
 	},
 	"log": {
-		"level": "info",
+		"consoleLevel": "info",
+		"fileLevel": "trace",
 		"fileEnabled": true
 	}
 }
@@ -96,3 +98,5 @@ config ui 実行時のみ 127.0.0.1 の一時ポートで待ち受ける。LAN �
 ## 試験
 
 既定値、設定欠損・破損、未知キー、範囲外、並行編集、保存失敗、CLI と UI の一致、認証なしの動作、外部 Origin の拒否、サーバー終了を検証する。最初は少数の実装済み設定から始め、必要に応じて追加する。
+
+ログ設定・CLI 上書き・ファイル配置は [ログ・診断方針](logging.md) を参照する。コンソールとファイルのレベルは独立させる。
