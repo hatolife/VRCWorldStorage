@@ -38,3 +38,12 @@ _app\vrcws.exe image icon WORLD_ID
 ```
 
 既存の world.json がある ID に対して PNG/JPEG を実体検証し、data/worlds/<id>/images/<kind>/ に原本と SHA-256・保存日時・形式を記録する。kind は thumbnail または image。最初の正常な画像は変更しない。同一画像の再保存は無操作。ICO は 64×64 の PNG 内包形式で data/cache/icons/<id>.ico に再生成する。画像のネットワーク取得、最新画像の明示更新、Explorer 表示の実機確認は未完了。
+
+## 分類の作成・検証（C03/C04）
+
+```bat
+_app\vrcws.exe favorites add "景観/自然" WORLD_ID "ワールド名"
+_app\vrcws.exe favorites scan
+```
+
+初期化済みの Local/ に新規参照を作成する。ID は既存の world.json と対応し、同一 ID が全領域にない場合だけ生成する。カテゴリは / 区切り、空文字は Local 直下。走査は VRChat/ と Local/ を対象とし、groups.json にない VRChat グループや欠落、リンク、不正 URL、重複を拒否する。通常ファイルは変更しない。生成時に ICO が存在する場合は絶対パスを記録する。復元、公式同期は未実装。
