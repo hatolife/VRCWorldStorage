@@ -1,37 +1,16 @@
 # 実機確認手順（G1 / E02）
 
-## 一括自動確認
+## 現在の確認手順
 
-00 - check-all.bat を実行すると 全番号付き BAT（現在 01〜14）相当の自動確認と終了コード一覧が得られる。03 は HTTP 操作で代替し、09/10 は合成データを使う。結果は data/check-runs/check-*/summary.txt と summary.json に保存される。12〜14 も自動実行し、実データの試験用分類を生成して Explorer で開く。外部通信も検証する場合は 00 に --apply を指定する。実データ件数の目視照合や Explorer の描画・操作は別途確認する。詳細は [operations.md](operations.md)。
+新規 ZIP を展開して 00 - check-all.bat を起動する。現行の全番号付き BAT（03・12・13・14・15）を自動確認する。DB 読み取り、分類生成、Explorer 起動、画像取得候補、認証要求確認の準備まで進む。通信なしの合格は実画像取得や認証成功を意味しない。結果は data/check-runs/check-*/summary.txt と summary.json に保存する。
 
-## 実データの Explorer 操作
+次の重点確認は cmd.exe で `"00 - check-all.bat" --apply`。公開画像を既定最大 20 件取得し、取得済み画像を ICO とショートカットへ反映する。15 は未認証の固定 API への単発接続を行う。画像取得異常後は追加通信を行わない。HTTP 401 は認証要求を確認できたという意味であり、認証成立ではない。Explorer で実画像表示、登録内容の目視照合、分類移動を確認する。旧ビルド探索の目視確認は保留。認証情報や実 DB を送らない。
 
-12 - prepare-local.bat で実 DB からローカル分類を生成し、13 - open-favorites.bat で操作フォルダを開く。VRCX と VRCX-0 のどちらか一方を取得元として選ぶ。画像キャッシュにない分は標準アイコンになる。件数・グループ名、画像表示、フォルダ作成、ショートカット移動を確認する。06 の実際の旧ビルド探索の目視確認は利用者判断で保留。
+確認済みの診断 01・02・04〜11 は通常配布 BAT から除外した。再確認が必要なら `"00 - check-all.bat" --full` で全 15 項目を実行できる。03 は HTTP による保存・復元確認であり、実ブラウザー操作は 03 - config-ui.bat で別途確認する。12/13 は通常の操作フォルダ生成・起動にも使用できる。個別機能の CLI は [operations.md](operations.md) を参照。
 
-## 準備
+## 準備と注意
 
-GitHub Releases の最新の成功済み開発 ZIP を新規フォルダへ展開する。旧版の管理データは移行しない。既存 VRCX/VRCX-0 の DB は読み取りのみ。作業用フォルダへのコピーを使ってもよい。実アカウントへの接続・書き込みは現在無効。
-
-BAT は終了時に `ERRORLEVEL=数字` を表示し、キー入力を待つ。通常は `ERRORLEVEL=0` が必要。ただし Doctor は `logAvailable: true`、`logPath` の実在、`root` と展開先の一致、`os: windows`、`arch: amd64`、`version: v0.0.1`、`build` と `_app/build-info.json` の identifier の一致も確認する。初回 config-init は `config created`、再実行は `existing config preserved` が正常。
-
-| 順 | 操作 | 期待結果 |
-| --- | --- | --- |
-| 1 | 01 - doctor.bat、02 - config-init.bat | 展開先の作業ルートとログが確認でき、data、favorites の二領域が生成される。 |
-| 2 | 03 - config-ui.bat の表示 URL をブラウザーで開き、DB パスを確認して保存 | 初期値に `%APPDATA%\VRCX\VRCX.sqlite3` と `%APPDATA%\VRCX-0\VRCX-0.sqlite3` の絶対パスが表示される。独自配置の場合は変更する。設定が保存され、再起動で復元。ブラウザー終了後は CLI から停止する。 |
-| 3 | 04 - vrcx-export.bat または 05 - vrcx0-export.bat | JSON に原本の path が表示される。元の DB は変更されない。 |
-| 4 | 07、08 の BAT を順に起動（個別指定は原本フォルダをドロップ） | 原本検証成功、data/worlds/<id>/world.json が生成。欠落キャッシュは明示される。 |
-| 5 | 10 - favorites.bat import-plan SNAPSHOT | digest、diff、conflicts を確認。conflicts があれば適用しない。 |
-| 6 | 10 - favorites.bat import-apply SNAPSHOT DIGEST | Local/Imported 以下に .url が生成。既存の他領域やメモは維持。 |
-| 7 | 09 - image.bat save WORLD_ID thumbnail IMAGE、続いて icon WORLD_ID | PNG/JPEG 原本、記録、ICO が生成。同一画像は再実行可能。10 - favorites.bat repair-icons --apply で既存参照のアイコンを更新。 |
-| 8 | 10 - favorites.bat checkpoint、Explorer で .url を別の Local カテゴリへ移動し、10 - favorites.bat diff | 移動が差分として検出される。コピーによる重複は scan が拒否する。 |
-| 9 | 10 - favorites.bat restore current、続いて restore current --apply | プレビューは無変更。適用時は退避を作成し、元の分類に戻る。 |
-| 10 | 11 - mock.bat | 新規の data/mock-runs 以下だけに合成原本・分類・ジャーナルが生成。Verified、Recovered が true、Worlds=2、Operations=4。実アカウントに接続しない。 |
-
-BAT に引数を渡す操作は cmd.exe から実行し、パスは二重引用符で囲む。各コマンドの正確な引数は [operations.md](operations.md) を参照。アイコンの実表示、Explorer のドラッグ移動、日本語/空白/長いパス、VRCX の実データ件数やグループ名を確認する。模擬試験の結果は実 API の適合性を示さない。
-
-## 追加確認（過去ビルドがある場合）
-
-過去ビルドの原本がある場合、`06 - raw-reuse.bat --source vrcx`（VRCX-0 は `vrcx0`）で候補を確認する。明示指定は `--from "過去ビルドのフォルダ"`。現在側に正常原本があれば優先し、過去側を変更しない。新規フォルダでの確認を推奨する。
+展開先のデータは独立して保存し、旧版からの自動移行はしない。VRCX/VRCX-0 DB は読み取り専用。外部通信は --apply の明示指定時のみ。実サービスへのログイン・同期は未実装。BAT は終了時に ERRORLEVEL を表示し pause する。
 
 ## 報告・診断
 

@@ -1,26 +1,17 @@
 # 初期開発 ZIP の操作手順
 
-展開先のフォルダごとにデータを独立保存する。コマンド例は展開先の cmd.exe から実行する。既定の操作はローカル処理。14 の --apply のみ公開画像 URL に通信する。認証・同期は無効。
+展開先のフォルダごとにデータを独立保存する。コマンド例は展開先の cmd.exe から実行する。既定の操作はローカル処理。14・15 の --apply または 00 --apply のみ外部通信する。認証成立・同期は未実装。
 
 全 BAT は処理終了時に `ERRORLEVEL=0`（成功）または非 0 の終了コードを表示し、キー入力まで `pause` する。終了コード表示と待機メッセージは stderr に出力するため、stdout の JSON はそのまま利用できる。自動実行で待機を省略する場合は `set VRCWS_NO_PAUSE=1` を設定する。BAT は元の終了コードを返す。
 
 | BAT | 操作 |
 | --- | --- |
 | 00 - check-all.bat | 全番号付き BAT 相当の一括確認（独立した作業領域・結果一覧） |
-| 01 - doctor.bat | 環境確認 |
-| 02 - config-init.bat | 設定・作業領域の初期化 |
 | 03 - config-ui.bat | 表示されたループバック URL をブラウザーで開く |
-| 04 - vrcx-export.bat | VRCX 標準 DB 取得。引数に --db または --data-dir も指定可能 |
-| 05 - vrcx0-export.bat | VRCX-0 標準 DB 取得。DB ファイルのドロップまたは設定 UI による変更も可能 |
-| 06 - raw-reuse.bat | 過去ビルド原本を再利用 |
-| 07 - raw.bat | 引数なしで現在の各取得元の最新原本を検証。原本フォルダをドロップして個別検証も可能 |
-| 08 - archive-import.bat | 引数なしで現在の各取得元の最新原本を古い順に取り込む。原本フォルダの個別指定も可能 |
-| 09 - image.bat | 画像保存・ICO 生成（引数指定） |
-| 10 - favorites.bat | 分類操作・検証・復元（引数指定） |
-| 11 - mock.bat | 隔離された模擬同期・故障復旧試験 |
 | 12 - prepare-local.bat | 実データからローカル分類・キャッシュ画像・ICO を一括準備 |
 | 13 - open-favorites.bat | 通常の favorites フォルダを Explorer で開く |
 | 14 - fetch-thumbnails.bat | 公開サムネイル取得候補の確認。--apply で明示的に取得 |
+| 15 - api-probe.bat | 未認証 API 接続確認。--apply で単発通信 |
 
 ```bat
 _app\vrcws.exe vrcx-export --db "D:\VRCX\VRCX.sqlite3"
@@ -31,7 +22,7 @@ _app\vrcws.exe raw verify "data\raw\vrcx\<snapshot-id>"
 _app\vrcws.exe archive-import "data\raw\vrcx\<snapshot-id>"
 ```
 
-取得・再利用は原本フォルダのパスを stdout に JSON で返す。検証・取り込みにはそのパスを指定する。ファイルは data/worlds/<world-id>/world.json に保存する。お気に入り分類と画像の操作は以下を参照。実サービスへの接続は無効。
+取得・再利用は原本フォルダのパスを stdout に JSON で返す。検証・取り込みにはそのパスを指定する。ファイルは data/worlds/<world-id>/world.json に保存する。お気に入り分類と画像の操作は以下を参照。認証済み API 接続は無効。
 
 診断は stderr と data/logs/<run-id>/ に保存する。設定でレベルを個別に変更可能。成功は 0、失敗は非 0。異常終了で .lock が残った場合は他の実行がないことを確認してから該当ロックを手動削除し、再実行する。.staging-* は原本候補にならない。保存済み原本・world.json は削除しない。Windows の新規確定は置換禁止の MoveFile を使用する。既存ファイルの置換では直前の再検証を行うが、非協調の外部編集との競合を完全には排除できない。作業中に外部ツールで同じファイルを変更しない。
 
@@ -85,19 +76,19 @@ DIGEST は計画 JSON の digest。明示した VRCX/VRCX-0 の原本を Local/I
 _app\vrcws.exe mock demo
 ```
 
-11 - mock.bat も同じ操作を行う。実アカウント、実 API、現在の管理用分類に触れない。合成データの原本取得・画像・分類・容量満杯の二群交換・応答喪失・失敗注入・再開・復旧を検証し、data/mock-runs/demo-* に結果を残す。09 - image.bat と 10 - favorites.bat は対応 EXE への引数委譲。実機確認は [real-machine-check.md](real-machine-check.md) を参照。
+確認済みの診断 BAT 01・02・04〜11 は配布から除外した。独立 EXE の機能は利用でき、00 --full でも確認できる。実アカウント、実 API、現在の管理用分類に触れない。合成データの原本取得・画像・分類・容量満杯の二群交換・応答喪失・失敗注入・再開・復旧を検証し、data/mock-runs/demo-* に結果を残す。実機確認は [real-machine-check.md](real-machine-check.md) を参照。
 
 ルート移動や ICO 生成後は `favorites repair-icons` で変更候補を表示し、`favorites repair-icons --apply` で既存 .url のアイコン欄のみ修復する。URL、ファイル名、その他の項目は維持する。ICO 未生成の参照は対象外。模擬 demo は画像の途中失敗後も確定済み画像を再利用することを検証する。
 
 `favorites unassigned` は正常な全分類走査と正本から、過去にお気に入りだった未所属ワールドを JSON で列挙する。任意の Local 分類への再登録は `favorites add` を使用する。異常な走査結果を過去のお気に入りとして扱わない。
 
-07・08 の引数なし操作では現在の作業ルートの VRCX/VRCX-0 原本のみを対象とする。取得日時で選択し、確定済み原本の破損時は停止する。模擬原本や過去ビルドを暗黙に使用しない。原本がなければ失敗となる。
+`raw verify` と `archive-import` の原本引数なし操作では現在の作業ルートの VRCX/VRCX-0 原本のみを対象とする。取得日時で選択し、確定済み原本の破損時は停止する。模擬原本や過去ビルドを暗黙に使用しない。原本がなければ失敗となる。
 
 ## 一括実機確認
 
-00 - check-all.bat をダブルクリックする。全番号付き BAT（現在 01〜14）を順に確認し、失敗しても後続の独立項目を続行する。コンソールの一覧と data/check-runs/check-*/summary.txt、summary.json、各処理の stdout/stderr/終了コードを確認する。PASS は自動確認範囲の合格、FAIL は異常、SKIP は依存入力不足。FAIL または SKIP があれば終了コード 1。子プロセスの終了コードは個別ファイルに保存する。03 は HTTP で保存・再起動・既定値復元・終了・不正 Origin/CSRF 拒否を確認する。UI の一時 URL は結果に保存しない。
+00 - check-all.bat をダブルクリックする。現行の全番号付き BAT（03・12・13・14・15）を順に確認し、失敗しても後続の独立項目を続行する。コンソールの一覧と data/check-runs/check-*/summary.txt、summary.json、各処理の stdout/stderr/終了コードを確認する。PASS は自動確認範囲の合格、FAIL は異常、SKIP は依存入力不足。FAIL または SKIP があれば終了コード 1。子プロセスの終了コードは個別ファイルに保存する。03 は HTTP で保存・再起動・既定値復元・終了・不正 Origin/CSRF 拒否を確認する。UI の一時 URL は結果に保存しない。
 
-04/05 は現在の設定の実 DB を読み取り専用で取得する。06 は現在の原本再利用と隔離した旧ビルド配置からのコピー、07/08 は各取得元の最新原本を対象とする。09/10 は合成データ、11 は模擬 API を利用する。既存の設定・正本・分類には書き込まず、専用の作業領域にだけ生成する。12 は取得済み原本から report/library に実データ操作用分類を生成（VRCX 優先、未取得なら VRCX-0）。13 はその favorites を Explorer で開く。14 は同じ分類の取得候補を集計する。00 の --apply で公開画像取得も実行し、--limit で最大リクエスト数（既定 20）を指定できる。--no-explorer はウィンドウ起動だけを省略する。実 DB の存在・取得内容の目視照合、実際の旧ビルドの自動探索、実ブラウザーの操作、Explorer のアイコン表示・ドラッグ操作、実サービスの確認は別途必要。個人情報を含み得るため詳細ログや原本は公開しない。
+00 --full では退役した診断 01・02・04〜11 も実行する。04/05 は実 DB 取得、06 は原本再利用、07/08 は原本検証・統合、09/10 は合成データ、11 は模擬 API。通常の 00 では 12 に必要な DB 取得のみ自動で行う。VRCX が存在しない場合は VRCX-0 を利用する。既存の設定・正本・分類には書き込まず、専用の作業領域にだけ生成する。12 は取得済み原本から report/library に実データ操作用分類を生成（VRCX 優先、未取得なら VRCX-0）。13 はその favorites を Explorer で開く。14 は同じ分類の取得候補を集計する。00 の --apply で公開画像取得と未認証 API 接続確認も実行し、--limit で最大リクエスト数（既定 20）を指定できる。--no-explorer はウィンドウ起動だけを省略する。実 DB の存在・取得内容の目視照合、実際の旧ビルドの自動探索、実ブラウザーの操作、Explorer のアイコン表示・ドラッグ操作、実サービスの確認は別途必要。個人情報を含み得るため詳細ログや原本は公開しない。
 
 
 ## 実用フォルダを準備する
@@ -116,3 +107,7 @@ _app\vrcws.exe mock demo
 新しい ZIP の展開先には以前のビルドの分類は自動継承されない。必ず同じ展開先で 12 を実行してから 14 を起動する。未準備の場合は 12 を案内して停止し、分類を暗黙に生成しない。12 の後で 14 - fetch-thumbnails.bat を起動すると、通信なしで公開画像の取得候補を集計する。cmd.exe で `"14 - fetch-thumbnails.bat" --apply` と実行した場合だけ、保存済み正本の releaseStatus が public のワールドの許可済み HTTPS サムネイル URL に GET する。既存画像は再取得しない。認証情報、Cookie、プロキシ、リダイレクト、任意 URL、クエリは使用しない。1 回の既定上限は 20 リクエスト、明示 --limit 1〜400、直前の応答完了から最低 2 秒、並列なし。404 は未取得として継続、その他の異常 HTTP や通信エラーは再送せず停止する。特に 429 時は再実行を急がない。User-Agent は製品名・版・問い合わせ先の公開 Issue URL。実サービスは未検証。公開画像でも認証が必要な場合は取得しない。取得済み画像を保存し、ICO と既存参照のアイコン欄を更新する。分類の移動・削除は行わない。非公開・公開状態不明、未対応 URL は除外する。プレビューの Eligible、SkippedNonPublic、UnsupportedURL、実行時の Requests、Downloaded、NotFound、Deferred、Stopped を確認する。実 API 認証・同期は無効。
 
 一括確認の 12〜14 は通常の favorites ではなく、summary.txt に表示される Library を使用する。外部通信を行う場合は cmd.exe から `"00 - check-all.bat" --apply` を実行する。14 のプレビュー合格は画像取得成功を意味しない。配布 BAT の追加時は一括確認登録も必須とし、CI が番号の不一致を拒否する。
+
+## VRChat API 接続・認証要求確認
+
+15 - api-probe.bat は既定では通信しない。00 --apply または `"15 - api-probe.bat" --apply` で固定 HTTPS エンドポイント GET https://api.vrchat.cloud/api/1/auth/user に単発で接続する。認証情報・Cookie・トークンは入力、保存、送信しない。User-Agent を明示し、プロキシ・リダイレクト・再送なし、25 秒タイムアウト。HTTP 401 は認証要求の検出成功（AuthenticationRequired=true、Authenticated=false）とする。200 を含む想定外応答は失敗。応答本体、ヘッダー、Cookie は保存しない。画像取得異常時は 00 の後続通信を行わず 15 の実通信は SKIP。401/403/429 の回避や実アカウントへのログインではない。認証経路は [authentication.md](authentication.md) を参照。
