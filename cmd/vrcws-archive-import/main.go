@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"os/signal"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -26,7 +28,9 @@ func run()(code int){
 	start:=time.Now()
 	defer func(){l.Log(diagnostic.Info,"exit=%d elapsed=%s",code,time.Since(start));if err:=l.Close();err!=nil{fmt.Fprintln(os.Stderr,err)}}()
 	l.Log(diagnostic.Info,"importing world metadata; favorites will not be modified")
-	r,err:=archive.Import(c.Root,args[0],func(s string){l.Log(diagnostic.Trace,"%s",s)})
+	ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt)
+	defer stop()
+	r,err:=archive.Import(ctx,c.Root,args[0],func(s string){l.Log(diagnostic.Trace,"%s",s)})
 	l.Log(diagnostic.Info,"created=%d updated=%d unchanged=%d missing_cache=%d",r.Created,r.Updated,r.Unchanged,r.MissingCache)
 	if err!=nil{l.Log(diagnostic.Error,"import failed: %v",err);return 1}
 	if err:=json.NewEncoder(os.Stdout).Encode(r);err!=nil{return 1}

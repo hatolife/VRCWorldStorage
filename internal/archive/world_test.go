@@ -1,6 +1,7 @@
 package archive
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -30,23 +31,26 @@ func TestImport(t *testing.T){
 	}
 	p:=makeSnapshot("first",now,vrcx.World{CacheFound:true,Name:&name,Description:&description})
 	report:=func(string){}
-	r,err:=Import(root,p,report)
+	ctx,cancel:=context.WithCancel(context.Background())
+	cancel()
+	if _,err:=Import(ctx,root,p,report);err==nil{t.Fatal("accepted cancelled import")}
+	r,err:=Import(context.Background(),root,p,report)
 	if err!=nil||r.Created!=1{t.Fatalf("%+v %v",r,err)}
 	worldDir:=filepath.Join(root,"data","worlds",id)
 	memo:=filepath.Join(worldDir,"memo.md")
 	if err:=os.WriteFile(memo,[]byte("keep"),0600);err!=nil{t.Fatal(err)}
-	r,err=Import(root,p,report)
+	r,err=Import(context.Background(),root,p,report)
 	if err!=nil||r.Unchanged!=1{t.Fatalf("%+v %v",r,err)}
 	p=makeSnapshot("missing",now.Add(time.Hour),vrcx.World{})
-	if _,err:=Import(root,p,report);err!=nil{t.Fatal(err)}
+	if _,err:=Import(context.Background(),root,p,report);err!=nil{t.Fatal(err)}
 	empty:=""
 	p=makeSnapshot("latest",now.Add(2*time.Hour),vrcx.World{CacheFound:true,Name:&empty})
-	if _,err:=Import(root,p,report);err!=nil{t.Fatal(err)}
+	if _,err:=Import(context.Background(),root,p,report);err!=nil{t.Fatal(err)}
 	w,err:=read(filepath.Join(worldDir,"world.json"),id)
 	if err!=nil||*w.First.Info.Name!=name||*w.Latest.Info.Name!=""||*w.Latest.Info.Description!=description||w.LatestFieldSources["description"].SnapshotID!="first"||w.LatestFieldSources["name"].SnapshotID!="latest"||!w.EverFavorite{t.Fatalf("%+v %v",w,err)}
 	// 古い原本の再取り込みでは最新情報を巻き戻さない。
 	p=makeSnapshot("old",now.Add(-time.Hour),vrcx.World{CacheFound:true,Name:&name})
-	if _,err:=Import(root,p,report);err!=nil{t.Fatal(err)}
+	if _,err:=Import(context.Background(),root,p,report);err!=nil{t.Fatal(err)}
 	w,err=read(filepath.Join(worldDir,"world.json"),id)
 	if err!=nil||w.First.Provenance.SnapshotID!="first"||w.Latest.Provenance.SnapshotID!="latest"||!w.FirstSeen.Equal(now.Add(-time.Hour)){t.Fatalf("%+v %v",w,err)}
 	// 未知の拡張項目は上書きせず拒否する。
@@ -59,7 +63,7 @@ func TestImport(t *testing.T){
 	data,err=json.Marshal(obj)
 	if err!=nil{t.Fatal(err)}
 	if err:=os.WriteFile(path,data,0600);err!=nil{t.Fatal(err)}
-	if _,err:=Import(root,p,report);err==nil{t.Fatal("accepted unknown extension")}
+	if _,err:=Import(context.Background(),root,p,report);err==nil{t.Fatal("accepted unknown extension")}
 	after,err:=os.ReadFile(path)
 	if err!=nil||string(after)!=string(data){t.Fatal("changed extension")}
 	b,err:=os.ReadFile(memo)

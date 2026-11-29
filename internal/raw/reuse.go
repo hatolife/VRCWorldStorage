@@ -1,6 +1,7 @@
 package raw
 
 import (
+	"context"
 
 	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"encoding/json"
@@ -97,9 +98,17 @@ type ReuseResult struct {
 }
 
 // デバッグ専用として現在より古いビルドの原本だけをコピーする。
-func Reuse(root,searchRoot,from,source string,accept func(Manifest,map[string][]byte)error,report func(string))(ReuseResult,error){
+func Reuse(ctx context.Context,root,searchRoot,from,source string,accept func(Manifest,map[string][]byte)error,report func(string))(ReuseResult,error){
 	var result ReuseResult
 	if !sourcePattern.MatchString(source) { return result,fmt.Errorf("invalid source") }
+	if err:=ctx.Err();err!=nil{return result,err}
+	parent:=filepath.Join(root,"data","raw",source)
+	if err:=safepath.EnsureDir(parent);err!=nil{return result,err}
+	lock:=filepath.Join(parent,".reuse.lock")
+	f,err:=os.OpenFile(lock,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+	if err!=nil{return result,fmt.Errorf("reuse lock: %w",err)}
+	defer os.Remove(lock)
+	if err:=f.Close();err!=nil{return result,err}
 	if existing:=Candidates(root,source,accept,report);len(existing)>0 { return ReuseResult{Path:existing[0].Dir},nil }
 	var builds []build
 	if from!="" {
@@ -132,11 +141,13 @@ func Reuse(root,searchRoot,from,source string,accept func(Manifest,map[string][]
 		sort.Slice(builds,func(i,j int)bool{return builds[i].Time.After(builds[j].Time)})
 	}
 	for _,b:=range builds {
+		if err:=ctx.Err();err!=nil{return result,err}
 		report(fmt.Sprintf("checking build %q",b.Path))
 		for _,candidate:=range Candidates(b.Path,source,accept,report){
 			m,p,err:=Load(candidate.Dir)
 			if err==nil { err=accept(m,p) }
 			if err!=nil { report(fmt.Sprintf("skip changed snapshot: %v",err));continue }
+			if err:=ctx.Err();err!=nil{return result,err}
 			path,err:=Save(root,m,p)
 			if err!=nil { return result,err }
 			return ReuseResult{Path:path,From:candidate.Dir,Reused:true},nil

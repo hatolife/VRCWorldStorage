@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"os/signal"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -32,7 +34,9 @@ func run()(code int){
 	start:=time.Now()
 	defer func(){l.Log(diagnostic.Info,"exit=%d elapsed=%s",code,time.Since(start));if err:=l.Close();err!=nil{fmt.Fprintln(os.Stderr,err)}}()
 	l.Log(diagnostic.Info,"debug-only raw reuse")
-	result,err:=raw.Reuse(c.Root,*search,*from,*source,vrcx.Accept,func(s string){l.Log(diagnostic.Debug,"%s",s)})
+	ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt)
+	defer stop()
+	result,err:=raw.Reuse(ctx,c.Root,*search,*from,*source,vrcx.Accept,func(s string){l.Log(diagnostic.Debug,"%s",s)})
 	if err!=nil{l.Log(diagnostic.Error,"reuse failed: %v",err);return 1}
 	l.Log(diagnostic.Info,"reused=%t path=%q from=%q",result.Reused,result.Path,result.From)
 	if err:=json.NewEncoder(os.Stdout).Encode(result);err!=nil{return 1}

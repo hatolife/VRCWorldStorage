@@ -1,6 +1,7 @@
 package archive
 
 import (
+	"context"
 
 	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"bytes"
@@ -65,7 +66,7 @@ func read(path,id string)(World,error){
 	if err:=d.Decode(new(any));err!=io.EOF{return w,fmt.Errorf("trailing world data")}
 	if w.SchemaVersion!=2||w.ID!=id||!w.EverFavorite||w.FirstSeen.IsZero()||w.LastSeen.Before(w.FirstSeen)||w.FavoriteSource.AcquiredAt.IsZero(){return w,fmt.Errorf("invalid world record")}
 	if (w.First==nil)!=(w.Latest==nil){return w,fmt.Errorf("invalid observation state")}
-	if w.First!=nil&&(!w.First.Info.CacheFound||!w.Latest.Info.CacheFound||w.First.Provenance.AcquiredAt.IsZero()||w.Latest.Provenance.AcquiredAt.IsZero()){return w,fmt.Errorf("invalid observation")}
+	if w.First!=nil&&(!w.First.Info.CacheFound||!w.Latest.Info.CacheFound||w.First.Provenance.AcquiredAt.IsZero()||w.Latest.Provenance.AcquiredAt.IsZero()||w.Latest.Provenance.AcquiredAt.Before(w.First.Provenance.AcquiredAt)){return w,fmt.Errorf("invalid observation")}
 	if (w.LastKnownFavoritedAt==nil)!=(w.LastKnownFavoriteSource==nil){return w,fmt.Errorf("invalid favorite source")}
 	if w.Latest!=nil{
 		if _,ok:=w.LatestFieldSources["cachedAt"];ok!=(w.Latest.Info.CachedAt!=nil){return w,fmt.Errorf("missing field source")}
@@ -99,6 +100,11 @@ func merge(old,next vrcx.World)vrcx.World{
 	return next
 }
 
+func containsGroup(groups []string,name string)bool{
+	for _,group:=range groups{if group==name{return true}}
+	return false
+}
+
 func ensureDir(path string)error{return safepath.EnsureDir(path)}
 
 // 既存メモや画像には触れず、ワールド情報だけを置換する。
@@ -125,8 +131,9 @@ func write(path string,w World,expected []byte)error{
 }
 
 // 原本からワールド正本を更新する。所属の変更・削除は行わない。
-func Import(root,snapshot string,report func(string))(Result,error){
+func Import(ctx context.Context,root,snapshot string,report func(string))(Result,error){
 	var result Result
+	if err:=ctx.Err();err!=nil{return result,err}
 	m,p,err:=raw.Load(snapshot)
 	if err!=nil{return result,err}
 	e,err:=vrcx.Decode(m,p)
@@ -145,7 +152,7 @@ func Import(root,snapshot string,report func(string))(Result,error){
 	dates:=map[string]*string{}
 	for name,members:=range e.Groups{
 		for _,member:=range members{
-			groups[member.WorldID]=append(groups[member.WorldID],name)
+			if !containsGroup(groups[member.WorldID],name){groups[member.WorldID]=append(groups[member.WorldID],name)}
 			if member.FavoritedAt!=nil&&(dates[member.WorldID]==nil||*member.FavoritedAt>*dates[member.WorldID]){dates[member.WorldID]=member.FavoritedAt}
 		}
 	}
@@ -156,6 +163,7 @@ func Import(root,snapshot string,report func(string))(Result,error){
 	var changes []pending
 	// 全件を検証してから正本の更新を開始する。
 	for _,id:=range ids{
+		if err:=ctx.Err();err!=nil{return result,err}
 		info:=e.Worlds[id]
 		if !info.CacheFound{result.MissingCache++}
 		path:=filepath.Join(dir,id,"world.json")
@@ -202,6 +210,7 @@ func Import(root,snapshot string,report func(string))(Result,error){
 		changes=append(changes,pending{path,w,created,before})
 	}
 	for _,change:=range changes{
+		if err:=ctx.Err();err!=nil{return result,err}
 		if err:=ensureDir(filepath.Dir(change.path));err!=nil{return result,err}
 		if err:=write(change.path,change.world,change.expected);err!=nil{return result,err}
 		if change.created{result.Created++}else{result.Updated++}

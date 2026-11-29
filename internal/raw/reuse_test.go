@@ -1,6 +1,7 @@
 package raw
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -34,11 +35,14 @@ func TestReuse(t *testing.T){
 	if err!=nil{t.Fatal(err)}
 	accept:=func(Manifest,map[string][]byte)error{return nil}
 	report:=func(string){}
-	r,err:=Reuse(current,"","","vrcx",accept,report)
+	ctx,cancel:=context.WithCancel(context.Background())
+	cancel()
+	if _,err:=Reuse(ctx,current,"","","vrcx",accept,report);err==nil{t.Fatal("accepted cancelled reuse")}
+	r,err:=Reuse(context.Background(),current,"","","vrcx",accept,report)
 	if err!=nil||!r.Reused||r.From!=from{t.Fatalf("%+v %v",r,err)}
 	if _,err:=Verify(from);err!=nil{t.Fatal("source changed",err)}
 	got,err:=Verify(r.Path)
 	if err!=nil||!got.AcquiredAt.Equal(m.AcquiredAt){t.Fatalf("%+v %v",got,err)}
-	r,err=Reuse(current,"","","vrcx",accept,report)
+	r,err=Reuse(context.Background(),current,"","","vrcx",accept,report)
 	if err!=nil||r.Reused{t.Fatalf("%+v %v",r,err)}
 }
