@@ -19,6 +19,7 @@ type Context struct {
 	ConsoleLevel string
 	FileLevel string
 	FileEnabled bool
+	Import config.Import
 }
 
 // 配布 EXE の配置を基準に作業ルートを解決する。
@@ -69,6 +70,7 @@ parsed:
 	c.Root = abs
 	snapshot, err := config.Load(c.Root)
 	if err != nil { return c, nil, fmt.Errorf("load config: %w", err) }
+	c.Import = snapshot.Config.Import
 	// 明示 CLI、親プロセスの設定、保存済み設定、既定値の順で優先する。
 	seen := map[string]bool{}
 	flags.Visit(func(f *flag.Flag) { seen[f.Name] = true })

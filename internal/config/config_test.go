@@ -25,3 +25,14 @@ func TestDecode(t *testing.T) {
 		if _, err := Decode([]byte(input)); err == nil { t.Fatalf("accepted %s", input) }
 	}
 }
+
+func TestImportPaths(t *testing.T) {
+	c:=Default()
+	c.Import.VRCXPath="relative.sqlite3"
+	if err:=Validate(c);err==nil{t.Fatal("accepted relative database setting")}
+	root:=t.TempDir()
+	c.Import.VRCXPath=Path(root)
+	if err:=Save(root,c,"missing");err!=nil{t.Fatal(err)}
+	s,err:=Load(root)
+	if err!=nil||s.Config.Import.VRCXPath!=c.Import.VRCXPath{t.Fatalf("%+v %v",s,err)}
+}

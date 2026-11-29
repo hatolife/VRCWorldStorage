@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
+	"strings"
 	"fmt"
 	"html/template"
 	"io"
@@ -19,11 +21,13 @@ import (
 var page = template.Must(template.New("config").Parse(`<!doctype html>
 <html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VRCWorldStorage 設定</title><style>body{font:16px system-ui;max-width:750px;margin:32px auto;padding:0 16px}label{display:block;margin:12px 0}textarea{width:100%;font:14px monospace;min-height:240px}button{padding:8px 14px;margin:4px}</style>
-<h1>VRCWorldStorage 設定</h1><p>作業ルート: {{.Root}}</p><p>現在は初期実装。設定はログ機能のみ対応。</p>
+<h1>VRCWorldStorage 設定</h1><p>作業ルート: {{.Root}}</p><p>ログレベルの既定値は info / trace、ファイルログは有効です。取得元 DB のパスを空欄にすると、VRCX は標準配置を使用し、VRCX-0 は明示指定を要求します。</p>
 <form method="post" action="save"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="revision" value="{{.Revision}}">
 <label>コンソールログ <select name="consoleLevel">{{range .Levels}}<option value="{{.}}" {{if eq . $.ConsoleLevel}}selected{{end}}>{{.}}</option>{{end}}</select></label>
 <label>ファイルログ <select name="fileLevel">{{range .Levels}}<option value="{{.}}" {{if eq . $.FileLevel}}selected{{end}}>{{.}}</option>{{end}}</select></label>
-<label><input type="checkbox" name="fileEnabled" value="true" {{if .FileEnabled}}checked{{end}}> ファイルログを有効にする</label><button>保存</button></form>
+<label><input type="checkbox" name="fileEnabled" value="true" {{if .FileEnabled}}checked{{end}}> ファイルログを有効にする</label><label>VRCX DB の絶対パス <input type="text" name="vrcxPath" value="{{.VRCXPath}}" size="60"></label>
+<label>VRCX-0 DB の絶対パス <input type="text" name="vrcx0Path" value="{{.VRCX0Path}}" size="60"></label><button>保存</button></form>
+<details><summary>保存済み設定 JSON</summary><pre>{{.JSON}}</pre></details>
 <form method="post" action="reset"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="revision" value="{{.Revision}}"><button>既定値に戻して保存</button></form>
 <p><a href="./">再読み込み</a></p><form method="post" action="stop"><input type="hidden" name="token" value="{{.Token}}"><button>終了</button></form></html>`))
 
@@ -75,8 +79,10 @@ func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" && r.URL.Path == base {
 		s, err := config.Load(u.Root)
 		if err != nil { http.Error(w, "invalid configuration; edit file manually", 409); return }
+		b,err:=json.MarshalIndent(s.Config,"","\t")
+		if err!=nil{http.Error(w,"encoding failed",500);return}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = page.Execute(w, map[string]any{"Root":u.Root,"Token":u.Token,"Revision":s.Revision,"Levels":[]string{"trace","debug","info","warn","error","off"},"ConsoleLevel":s.Config.Log.ConsoleLevel,"FileLevel":s.Config.Log.FileLevel,"FileEnabled":s.Config.Log.FileEnabled})
+		_ = page.Execute(w, map[string]any{"Root":u.Root,"Token":u.Token,"Revision":s.Revision,"Levels":[]string{"trace","debug","info","warn","error","off"},"ConsoleLevel":strings.ToLower(s.Config.Log.ConsoleLevel),"FileLevel":strings.ToLower(s.Config.Log.FileLevel),"FileEnabled":s.Config.Log.FileEnabled,"VRCXPath":s.Config.Import.VRCXPath,"VRCX0Path":s.Config.Import.VRCX0Path,"JSON":string(b)})
 		return
 	}
 	if r.Method != "POST" { http.NotFound(w,r); return }
@@ -94,7 +100,10 @@ func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == base+"save" {
 			c.Log.ConsoleLevel = r.PostForm.Get("consoleLevel")
 			c.Log.FileLevel = r.PostForm.Get("fileLevel")
+			if v:=r.PostForm.Get("fileEnabled");v!=""&&v!="true"{http.Error(w,"invalid checkbox",400);return}
 			c.Log.FileEnabled = r.PostForm.Get("fileEnabled") == "true"
+			c.Import.VRCXPath=r.PostForm.Get("vrcxPath")
+			c.Import.VRCX0Path=r.PostForm.Get("vrcx0Path")
 			if err := config.Validate(c); err != nil { http.Error(w,"invalid configuration",400); return }
 		}
 		if err := config.Save(u.Root,c,r.PostForm.Get("revision")); err != nil { http.Error(w,"save failed; reload configuration",409); return }

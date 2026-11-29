@@ -17,15 +17,16 @@ import (
 
 func main(){ os.Exit(run()) }
 
-// VRCX の読み取り結果を取得原本として保存する。
+// VRCX-0 の読み取り結果を取得原本として保存する。
 func run()(code int){
 	exe,err:=os.Executable()
 	if err!=nil { fmt.Fprintln(os.Stderr,err);return 1 }
 	c,args,err:=app.Parse(os.Args[1:],exe)
 	if err!=nil { fmt.Fprintln(os.Stderr,err);return 2 }
 	flags:=flag.NewFlagSet("vrcx0-export",flag.ContinueOnError)
-	db:=flags.String("db","","VRCX-0 SQLite database (explicit path required)")
+	db:=flags.String("db","","VRCX-0 SQLite database (or configured path)")
 	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0 { return 2 }
+	if *db=="" { *db=c.Import.VRCX0Path }
 	if *db=="" { fmt.Fprintln(os.Stderr,"specify --db with the VRCX-0.sqlite3 path");return 2 }
 	l,err:=c.Logger("vrcws-vrcx0-export",os.Stderr)
 	if err!=nil { fmt.Fprintln(os.Stderr,"WARN:",err) }
@@ -38,7 +39,7 @@ func run()(code int){
 	l.Log(diagnostic.Debug,"database=%q",*db)
 	data,err:=vrcx.ReadVRCX0(ctx,*db)
 	if err==nil { err=vrcx.Validate(data) }
-	if err!=nil { l.Log(diagnostic.Error,"VRCX read failed: %v",err);return 1 }
+	if err!=nil { l.Log(diagnostic.Error,"VRCX-0 read failed: %v",err);return 1 }
 	l.Log(diagnostic.Info,"favorites=%d worlds=%d missing_cache=%d groups=%d",data.FavoriteCount,data.WorldCount,data.MissingCacheCount,len(data.Groups))
 	b,err:=json.MarshalIndent(data,"","\t")
 	if err!=nil { l.Log(diagnostic.Error,"encode: %v",err);return 1 }

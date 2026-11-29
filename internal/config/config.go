@@ -22,9 +22,15 @@ type Log struct {
 	FileEnabled bool `json:"fileEnabled"`
 }
 
+type Import struct {
+	VRCXPath string `json:"vrcxPath"`
+	VRCX0Path string `json:"vrcx0Path"`
+}
+
 type Config struct {
 	SchemaVersion int `json:"schemaVersion"`
 	Log Log `json:"log"`
+	Import Import `json:"import"`
 }
 
 type Snapshot struct {
@@ -55,6 +61,9 @@ func Validate(c Config) error {
 	if c.SchemaVersion != 1 { return fmt.Errorf("unsupported config schema") }
 	if _, err := diagnostic.ParseLevel(c.Log.ConsoleLevel); err != nil { return fmt.Errorf("invalid console level") }
 	if _, err := diagnostic.ParseLevel(c.Log.FileLevel); err != nil { return fmt.Errorf("invalid file level") }
+	for _,path:=range []string{c.Import.VRCXPath,c.Import.VRCX0Path}{
+		if path!=""&&!filepath.IsAbs(path){return fmt.Errorf("database setting requires an absolute path")}
+	}
 	return nil
 }
 

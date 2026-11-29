@@ -29,6 +29,7 @@ func run()(code int){
 	dataDir:=flags.String("data-dir","","VRCX custom data directory")
 	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0||(*db!=""&&*dataDir!="") { return 2 }
 	if *dataDir!="" { *db=filepath.Join(*dataDir,"VRCX.sqlite3") }
+	if *db=="" { *db=c.Import.VRCXPath }
 	if *db=="" {
 		base:=os.Getenv("APPDATA")
 		if base=="" { fmt.Fprintln(os.Stderr,"APPDATA unavailable; specify --db");return 2 }
