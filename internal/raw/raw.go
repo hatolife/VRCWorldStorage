@@ -18,27 +18,7 @@ import (
 
 var sourcePattern = regexp.MustCompile(`^(vrcx|vrcx0|vrchat)$`)
 var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$`)
-var reserved = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])package raw
-
-import (
-	"bytes"
-	"io"
-	"strings"
-
-	"github.com/hatolife/VRCWorldStorage/internal/safepath"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"fmt"
-	"os"
-	"path/filepath"
-	"regexp"
-	"time"
-)
-
-var sourcePattern = regexp.MustCompile(`^(vrcx|vrcx0|vrchat)$`)
-var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$`)
-)
+var reserved = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$`)
 var filePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}\.json$`)
 
 type File struct {
