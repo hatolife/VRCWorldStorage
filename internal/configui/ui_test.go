@@ -1,0 +1,28 @@
+package configui
+
+import (
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"testing"
+
+	"github.com/hatolife/VRCWorldStorage/internal/config"
+)
+
+func TestUI(t *testing.T) {
+	u := &UI{Root:t.TempDir(),Token:"test-token",Host:"127.0.0.1:1234"}
+	post := func(origin, revision string) int {
+		form := url.Values{"token":{u.Token},"revision":{revision},"config":{`{"schemaVersion":1,"log":{"consoleLevel":"debug"}}`}}
+		r := httptest.NewRequest("POST","http://"+u.Host+"/"+u.Token+"/save",strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type","application/x-www-form-urlencoded")
+		r.Header.Set("Origin",origin)
+		w := httptest.NewRecorder()
+		u.ServeHTTP(w,r)
+		return w.Code
+	}
+	if got := post("http://example.com","missing"); got != 403 { t.Fatal(got) }
+	if got := post("http://"+u.Host,"missing"); got != 303 { t.Fatal(got) }
+	if got := post("http://"+u.Host,"missing"); got != 409 { t.Fatal(got) }
+	s,err := config.Load(u.Root)
+	if err != nil || s.Config.Log.ConsoleLevel != "debug" { t.Fatalf("%+v %v",s,err) }
+}
