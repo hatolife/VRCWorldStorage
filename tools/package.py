@@ -258,6 +258,23 @@ def main():
 			assert shortcut.is_file()
 			assert (appdata / "VRCX" / "VRCX.sqlite3").read_bytes() == before
 			assert (appdata / "VRCX-0" / "VRCX-0.sqlite3").read_bytes() == before
+			# 事前に 01〜14 のどれも実行していない新規展開先から 00 だけで完走する。
+			fresh = Path(tmp) / "新規一括試験"
+			with zipfile.ZipFile(target) as z:
+				z.extractall(fresh)
+			assert not (fresh / "favorites").exists()
+			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(fresh / "00 - check-all.bat"), "--no-explorer"], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=240, check=True)
+			assert "ERRORLEVEL=0" in p.stderr.splitlines()
+			assert f"PASS={len(check_numbers)} FAIL=0 SKIP=0" in p.stdout, p.stdout
+			report = next((fresh / "data" / "check-runs").glob("check-*"))
+			results = json.loads((report / "summary.json").read_text(encoding="utf-8"))
+			assert [r["number"] for r in results] == sorted(check_numbers) and all(r["status"] == "PASS" for r in results)
+			assert len(list((report / "library" / "favorites").rglob("*.url"))) == 1
+			preview = json.loads((report / "14-preview.stdout.json").read_text(encoding="utf-8"))
+			assert preview["Classified"] == 1 and preview["Eligible"] == 1 and preview["Requests"] == 0, preview
+			assert not (fresh / "favorites").exists()
+			assert (appdata / "VRCX" / "VRCX.sqlite3").read_bytes() == before
+			assert (appdata / "VRCX-0" / "VRCX-0.sqlite3").read_bytes() == before
 			# 新規展開から実データ相当の操作フォルダを一括準備する。
 			library = Path(tmp) / "実用フォルダ"
 			with zipfile.ZipFile(target) as z:
