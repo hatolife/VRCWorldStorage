@@ -59,6 +59,7 @@ func run()(code int){
 
 // 既存分類の正本だけを対象とする。プレビューでは外部通信も画像更新も行わない。
 func fetch(ctx context.Context,root string,apply bool,limit int,l *diagnostic.Logger)(r result,retErr error){
+	if err:=checkPrepared(root);err!=nil{return r,err}
 	if apply{
 		dir:=filepath.Join(root,"data")
 		if err:=safepath.Check(dir);err!=nil{return r,err}
@@ -75,6 +76,7 @@ func fetch(ctx context.Context,root string,apply bool,limit int,l *diagnostic.Lo
 	byID:=map[string]archive.World{}
 	for _,w:=range worlds{byID[w.ID]=w}
 	r.Classified=len(state.Entries)
+	if r.Classified==0{l.Log(diagnostic.Warn,"no classified worlds; run 12 - prepare-local.bat if this library is not prepared")}
 	type candidate struct{id,url string}
 	list:=[]candidate{}
 	for _,e:=range state.Entries{
@@ -127,4 +129,19 @@ func fetch(ctx context.Context,root string,apply bool,limit int,l *diagnostic.Lo
 		if _,err:=worldimage.Generate(root,v.id);err!=nil{return r,err}
 	}
 	return r,nil
+}
+
+// 未準備の新規展開先では処理を開始せず、実行すべき BAT を案内する。
+func checkPrepared(root string) error {
+	for _,rel:=range []string{"favorites","favorites/Local","favorites/VRChat","data/worlds"}{
+		path:=filepath.Join(root,filepath.FromSlash(rel))
+		if err:=safepath.Check(path);err!=nil{
+			if os.IsNotExist(err){return fmt.Errorf("library not prepared in this build; run 12 - prepare-local.bat first (missing %s)",rel)}
+			return err
+		}
+		info,err:=os.Stat(path)
+		if err!=nil{return err}
+		if !info.IsDir(){return fmt.Errorf("not a directory: %q",path)}
+	}
+	return nil
 }
