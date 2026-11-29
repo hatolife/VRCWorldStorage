@@ -9,6 +9,7 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/app"
 	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
 	"github.com/hatolife/VRCWorldStorage/internal/raw"
+	"github.com/hatolife/VRCWorldStorage/internal/vrcx"
 )
 
 func main() { os.Exit(run()) }
@@ -26,7 +27,8 @@ func run() (code int) {
 	start := time.Now()
 	defer func(){ l.Log(diagnostic.Info,"exit=%d elapsed=%s",code,time.Since(start)); if err := l.Close(); err != nil { fmt.Fprintln(os.Stderr,err) } }()
 	l.Log(diagnostic.Info,"verifying raw snapshot")
-	m,err := raw.Verify(args[1])
+	m,p,err := raw.Load(args[1])
+	if err == nil { err = vrcx.Accept(m,p) }
 	if err != nil { l.Log(diagnostic.Error,"verify failed: %v",err); return 1 }
 	l.Log(diagnostic.Debug,"source=%s snapshot=%s files=%d",m.Source,m.SnapshotID,len(m.Files))
 	if err := json.NewEncoder(os.Stdout).Encode(m); err != nil { l.Log(diagnostic.Error,"output failed: %v",err); return 1 }
