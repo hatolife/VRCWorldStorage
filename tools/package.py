@@ -164,6 +164,7 @@ def main():
 			result = json.loads(p.stdout)
 			assert result["Verified"] and result["Recovered"] and result["Worlds"] == 2 and result["Operations"] == 4
 			assert (Path(result["Root"]) / "data" / "sync" / "mock-journal.json").is_file()
+			run("raw", "verify", result["Snapshot"])
 			assert len(run("favorites", "scan")["entries"]) == 1
 			print("Extracted ZIP end-to-end offline and mock workflow passed")
 	print(target)

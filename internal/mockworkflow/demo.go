@@ -81,6 +81,10 @@ func Run(ctx context.Context,root string,report func(string))(Result,error){
 	if err!=nil{return out,err}
 	base,err:=syncplan.Desired(local,snap.State)
 	if err!=nil||!reflect.DeepEqual(base,remote.Membership(snap.State)){return out,fmt.Errorf("initial import mismatch: %v",err)}
+	baselinePath:=filepath.Join(dir,"data","sync","verified-baseline.json")
+	if err:=syncplan.SaveVerifiedBaseline(ctx,c,baselinePath,snap.State);err!=nil{return out,err}
+	baseline,err:=syncplan.LoadBaseline(baselinePath)
+	if err!=nil{return out,err}
 	// Explorer 編集に相当する二件の移動を行う。
 	full:=func(p string)string{return filepath.Join(dir,"favorites",filepath.FromSlash(p))}
 	if len(local.Entries)!=2{return out,fmt.Errorf("expected two entries")}
@@ -91,10 +95,13 @@ func Run(ctx context.Context,root string,report func(string))(Result,error){
 	if err!=nil{return out,err}
 	desired,err:=syncplan.Desired(edited,snap.State)
 	if err!=nil{return out,err}
-	plan,err:=syncplan.Build(snap.State,snap.State,desired,map[string]bool{id1:true,id2:true})
+	plan,err:=syncplan.Build(baseline,snap.State,desired,map[string]bool{id1:true,id2:true})
 	if err!=nil{return out,err}
 	out.Operations=len(plan.Operations)
 	if out.Operations!=4{return out,fmt.Errorf("unexpected operation count")}
+	planJSON,err:=json.MarshalIndent(plan,"","\t")
+	if err!=nil{return out,err}
+	if err:=os.WriteFile(filepath.Join(dir,"data","sync","mock-plan.json"),planJSON,0600);err!=nil{return out,err}
 	// 一件の確定応答を失い、次の追加は変更前に失敗させる。
 	lost:=false
 	m.AfterMutation=func()bool{if !lost{lost=true;return true};return false}
@@ -111,12 +118,11 @@ func Run(ctx context.Context,root string,report func(string))(Result,error){
 	if err!=nil{return out,err}
 	if !j.Complete||!reflect.DeepEqual(remote.Membership(j.Expected),desired){return out,fmt.Errorf("resume verification failed")}
 	out.Verified=true
-	b,err:=json.MarshalIndent(j.Expected,"","\t")
-	if err!=nil{return out,err}
-	if err:=os.WriteFile(filepath.Join(dir,"data","sync","verified-baseline.json"),b,0600);err!=nil{return out,err}
+	if err:=syncplan.SaveVerifiedBaseline(ctx,c,baselinePath,j.Expected);err!=nil{return out,err}
 	j,err=exec.Recover(ctx)
 	if err!=nil{return out,err}
 	if !j.Complete||!reflect.DeepEqual(remote.Membership(j.Expected),base){return out,fmt.Errorf("recovery verification failed")}
+	if err:=syncplan.SaveVerifiedBaseline(ctx,c,baselinePath,j.Expected);err!=nil{return out,err}
 	if _,err:=favorites.Restore(dir,"current",true);err!=nil{return out,err}
 	final,err:=favorites.Scan(dir)
 	if err!=nil||!reflect.DeepEqual(final,local){return out,fmt.Errorf("local recovery mismatch: %v",err)}
