@@ -24,7 +24,7 @@ var page = template.Must(template.New("config").Parse(`<!doctype html>
 <form method="post" action="save"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="revision" value="{{.Revision}}">
 <label>設定 JSON<textarea name="config" required>{{.JSON}}</textarea></label><button>保存</button></form>
 <form method="post" action="reset"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="revision" value="{{.Revision}}"><button>既定値に戻して保存</button></form>
-<p><a href="./">再読み込み</a></p><form method="post" action="stop"><input type="hidden" name="token" value="{{.Token}}"><button>終了</button></form></html>`)
+<p><a href="./">再読み込み</a></p><form method="post" action="stop"><input type="hidden" name="token" value="{{.Token}}"><button>終了</button></form></html>`))
 
 type UI struct {
 	Root string
