@@ -26,6 +26,7 @@ type Response struct {
 	Version int
 	Build string
 	PID int
+	Capabilities []string
 	State string
 	Cancelled bool
 	Reused bool

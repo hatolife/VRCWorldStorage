@@ -86,7 +86,9 @@ func(s *Server)serveConn(ctx context.Context,c net.Conn)(stop bool){
 		var data any
 		var err error
 		switch q.Operation{
-		case "hello":hello=true
+		case "hello":
+			hello=true
+			r.Capabilities=[]string{"ensure","status","capture","world-detail","bind","read","world","add","delete","stop"}
 		case "status":
 		case "ensure":
 			bound=nil

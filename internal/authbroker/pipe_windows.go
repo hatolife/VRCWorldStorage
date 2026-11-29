@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"errors"
 	"github.com/hatolife/VRCWorldStorage/internal/buildinfo"
+	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
 	"net"
 	"os"
 	"os/exec"
@@ -56,4 +57,17 @@ func ConnectOrStart(ctx context.Context)(*Client,error){
 		if err==nil{return NewClient(ctx,c,buildinfo.String())}
 		select{case <-ready.Done():return nil,fmt.Errorf("認証プロセスに接続できませんでした。");case <-time.After(200*time.Millisecond):}
 	}
+}
+
+
+// 試験では本番の名前付きパイプを使用しない。
+func fixtureTransport()(net.Listener,func(context.Context)(net.Conn,error),error){
+	path,acl,err:=endpoint()
+	if err!=nil{return nil,nil,err}
+	id,err:=diagnostic.NewRunID()
+	if err!=nil{return nil,nil,err}
+	path+=".test."+id
+	l,err:=winio.ListenPipe(path,&winio.PipeConfig{SecurityDescriptor:acl})
+	if err!=nil{return nil,nil,err}
+	return l,func(ctx context.Context)(net.Conn,error){return winio.DialPipeContext(ctx,path)},nil
 }

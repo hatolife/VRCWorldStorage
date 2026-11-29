@@ -32,7 +32,9 @@ func run()error{
 	if err!=nil{return err}
 	if len(args)!=1{return fmt.Errorf("認証プロセスの操作を指定してください。")}
 	switch args[0]{
-	case "self-test":return authbroker.Check(ctx)
+	case "self-test":
+		if err:=authbroker.Check(ctx);err!=nil{return err}
+		return json.NewEncoder(os.Stdout).Encode(map[string]any{"Protocol":authbroker.Protocol,"Verified":true})
 	case "status":
 		c,err:=authbroker.Connect(ctx)
 		if err!=nil{return err}

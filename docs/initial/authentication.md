@@ -88,3 +88,9 @@ VRChat 自身が使用する API は一般開発者向けの安定した公式 S
 参考: https://vrchat.community/reference/get-current-user 、https://vrchat.community/reference/verify2faemail-code 、https://next.vrchat.community/reference/get-favorites 、https://vrchat.community/reference/get-favorite-limits 。
 
 実 API 差分実行器用 SyncClient を追加。POST /favorites と DELETE /favorites/{favoriteId} のみ、既存の remote.Client 契約に合わせる。実認証アカウント・書き込み許可・操作前所属確認・容量を照合する。参照: https://vrchat.community/reference/add-favorite 、https://vrchat.community/reference/remove-favorite 。まだ実機書き込みの入口は提供しない。
+
+## 常駐認証（2026-11-30、現行仕様。上記の終了時ログアウト方針を置換）
+
+vrcws-auth.exe が認証と認証済み API 通信を担当する。各ビルドの 16/00 は Windows SID による名前付きパイプへ接続し、存在しない場合だけ同梱の認証 EXE を新しいコンソールで起動する。ACL は当該 SID のみ、リモート接続拒否。認証情報は常駐側のコンソールでのみ入力し、Cookie はメモリに保持。クライアントの終了でログアウトしない。セッションが失効した場合は次の認証要求で再認証を案内。429 時は停止し自動再試行しない。17 の管理画面で状態確認・再認証・明示ログアウトと終了を選択する。認証プロセスを閉じるとメモリ上の状態は失われる。規約上の許容性は依然未確定。
+
+IPC は 4 バイト big-endian 長さ付き UTF-8 JSON、最大 32 MiB。Protocol=1。hello の Build/PID/Capabilities と状態で通信相手を識別する。ビルド SHA は一致不要。操作名は hello/status/ensure/capture/world-detail/bind/read/world/add/delete/stop に限定。URL・HTTP ヘッダー・認証情報を渡す任意 API プロキシは提供しない。接続を直列化し、同期用のアカウントと書き込み許可は接続内だけで有効。許可の確認は既存の16の対話処理が行う。同一 OS ユーザー内のプロセスは信頼境界内であり、同一ユーザーの悪意あるプログラムからの隔離を保証しない。公式原本の保存・同期計画・ジャーナルはクライアント側。ログは %LOCALAPPDATA%/VRCWorldStorage/auth/data/logs に分離し、秘密や API 応答本文を出さない。通信版不一致時は停止して利用者へ案内し、強制終了しない。CI の自己試験はランダム名のパイプと合成データのみ。

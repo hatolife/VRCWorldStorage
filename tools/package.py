@@ -106,7 +106,7 @@ def main():
 		copy_licenses(repo, app, env)
 		shutil.copytree(repo / "docs", app / "docs")
 		(app / "build-info.json").write_text(json.dumps({"version": version, "timestamp": stamp.isoformat(), "commit": sha, "os": "windows", "arch": "amd64", "identifier": identifier}, indent="\t") + "\n", encoding="utf-8")
-		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility.\nDouble-click 00 - check-all.bat for current checks including live read-only requests and optional personal authentication experiment. BAT files require no arguments. Run 03 - config-ui.bat for settings.\nSee CHECK.md for the real-machine checklist and USAGE.md for commands.\n", encoding="utf-8")
+		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility except the resident authentication protocol.\nDouble-click 00 - check-all.bat for current checks including live read-only requests and optional personal authentication experiment. BAT files require no arguments. Run 03 - config-ui.bat for settings.\nSee CHECK.md for the real-machine checklist and USAGE.md for commands.\n", encoding="utf-8")
 		write_bat(root / "03 - config-ui.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." config ui')
 		write_bat(root / "00 - check-all.bat", 'if "%VRCWS_CI_OFFLINE%"=="1" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." check --no-explorer\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." check --apply\n)')
 		write_bat(root / "12 - prepare-local.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." prepare-local')
@@ -114,6 +114,7 @@ def main():
 		write_bat(root / "14 - fetch-thumbnails.bat", 'if "%VRCWS_CI_OFFLINE%"=="1" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." fetch-thumbnails\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." fetch-thumbnails --apply\n)')
 		write_bat(root / "15 - api-probe.bat", 'if "%VRCWS_CI_OFFLINE%"=="1" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." api-probe\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." api-probe --apply\n)')
 		write_bat(root / "16 - auth-session.bat", 'if "%VRCWS_CI_OFFLINE%"=="1" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." auth-session\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." auth-session --apply\n)')
+		write_bat(root / "17 - auth-control.bat", 'if "%VRCWS_CI_OFFLINE%"=="1" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." auth self-test\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." auth control\n)')
 		(root / "USAGE.md").write_text((repo / "docs" / "initial" / "operations.md").read_text(encoding="utf-8").replace("(real-machine-check.md)", "(CHECK.md)"), encoding="utf-8")
 		(root / "CHECK.md").write_text((repo / "docs" / "initial" / "real-machine-check.md").read_text(encoding="utf-8").replace("(operations.md)", "(USAGE.md)"), encoding="utf-8")
 		with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as z:
@@ -122,7 +123,7 @@ def main():
 					z.write(path, path.relative_to(root).as_posix())
 	with zipfile.ZipFile(target) as z:
 		names = set(z.namelist())
-		for expected in ("_app/THIRD-PARTY-NOTICES.txt", "_app/licenses/Go/LICENSE", "_app/vrcws-vrcx0-export.exe", "USAGE.md", "CHECK.md", "_app/vrcws-image.exe", "_app/vrcws-favorites.exe", "_app/vrcws-mock.exe", "12 - prepare-local.bat", "13 - open-favorites.bat", "_app/vrcws-prepare-local.exe", "14 - fetch-thumbnails.bat", "_app/vrcws-fetch-thumbnails.exe", "15 - api-probe.bat", "_app/vrcws-api-probe.exe", "16 - auth-session.bat", "_app/vrcws-auth-session.exe"):
+		for expected in ("_app/THIRD-PARTY-NOTICES.txt", "_app/licenses/Go/LICENSE", "_app/vrcws-vrcx0-export.exe", "USAGE.md", "CHECK.md", "_app/vrcws-image.exe", "_app/vrcws-favorites.exe", "_app/vrcws-mock.exe", "12 - prepare-local.bat", "13 - open-favorites.bat", "_app/vrcws-prepare-local.exe", "14 - fetch-thumbnails.bat", "_app/vrcws-fetch-thumbnails.exe", "15 - api-probe.bat", "_app/vrcws-api-probe.exe", "16 - auth-session.bat", "_app/vrcws-auth-session.exe", "17 - auth-control.bat", "_app/vrcws-auth.exe"):
 			if expected not in names:
 				raise RuntimeError(f"Missing package entry: {expected}")
 		bats = [name for name in names if name.endswith(".bat")]
@@ -192,6 +193,8 @@ def main():
 			assert probe["Requests"] == 0 and not probe["Authenticated"], probe
 			auth = json.loads((report / "16.stdout.json").read_text(encoding="utf-8"))
 			assert auth["Mode"] == "offline" and not auth["Authenticated"] and not auth["Snapshot"], auth
+			broker = json.loads((report / "17-fixture.stdout.json").read_text(encoding="utf-8"))
+			assert broker["Verified"] and broker["Protocol"] == 1, broker
 			assert not (root / "favorites").exists()
 			assert (appdata / "VRCX" / "VRCX.sqlite3").read_bytes() == before
 			assert (appdata / "VRCX-0" / "VRCX-0.sqlite3").read_bytes() == before

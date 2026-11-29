@@ -35,7 +35,7 @@ jobs:
       - run: go mod tidy -diff
       - run: go mod verify
       - name: Current development tests
-        run: go test ./internal/worldimage ./internal/vrchatapi ./cmd/vrcws-fetch-thumbnails ./cmd/vrcws-api-probe ./cmd/vrcws-auth-session ./cmd/vrcws-check ./cmd/vrcws-raw ./internal/archive ./internal/officialsync ./internal/syncplan
+        run: go test ./internal/worldimage ./internal/vrchatapi ./cmd/vrcws-fetch-thumbnails ./cmd/vrcws-api-probe ./cmd/vrcws-auth-session ./cmd/vrcws-auth ./internal/authbroker ./cmd/vrcws-check ./cmd/vrcws-raw ./internal/archive ./internal/officialsync ./internal/syncplan
       - name: Historical regression
         if: inputs.full
         run: |

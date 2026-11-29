@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/hatolife/VRCWorldStorage/internal/app"
+	"github.com/hatolife/VRCWorldStorage/internal/authbroker"
 	"github.com/hatolife/VRCWorldStorage/internal/archive"
 	"github.com/hatolife/VRCWorldStorage/internal/buildinfo"
 	"github.com/hatolife/VRCWorldStorage/internal/config"
@@ -43,6 +44,7 @@ type suite struct {
 	fetchImages bool
 	full bool
 	thumbnailFailed bool
+	brokerPID int
 	imageLimit int
 	openExplorer bool
 	env []string
@@ -101,6 +103,7 @@ func run() int {
 	s.step("14","fetch-thumbnails",func()(string,error){detail,err:=s.thumbnails();s.thumbnailFailed=err!=nil;return detail,err})
 	s.step("15","api-probe",s.apiProbe)
 	s.step("16","auth-session",s.authSession)
+	s.step("17","auth-control",s.authControl)
 	var summary strings.Builder
 	fmt.Fprintln(&summary,"Build:",buildinfo.String())
 	fmt.Fprintln(&summary,"Report:",dir)
@@ -156,7 +159,7 @@ func (s *suite) tool(name string) string {
 func (s *suite) command(label,root string,args ...string)([]byte,error){
 	timeout:=3*time.Minute
 	if label=="14-apply"{timeout=time.Duration(s.imageLimit)*28*time.Second+3*time.Minute}
-	if label=="16"{timeout=15*time.Minute}
+	if label=="16"{timeout=45*time.Minute}
 	ctx,cancel:=context.WithTimeout(context.Background(),timeout)
 	defer cancel()
 	// Doctor でディスパッチャを検証し、他はタイムアウト時に子を残さないため直接起動する。
@@ -484,7 +487,7 @@ func (s *suite) authSession()(string,error){
 		args=append(args,"--apply")
 	}
 	b,err:=s.command("16",s.library,args...)
-	var r struct{Mode,State,Snapshot,Stopped string;Authenticated,Cancelled,LoggedOut bool;Groups,Favorites,WorldDetails,Unavailable int;Sync officialsync.Result;Execution officialsync.Execution}
+	var r struct{Mode,State,Snapshot,Stopped string;Authenticated,Cancelled,SessionRetained,SessionReused bool;AuthBrokerBuild string;AuthBrokerPID int;Groups,Favorites,WorldDetails,Unavailable int;Sync officialsync.Result;Execution officialsync.Execution}
 	if parseErr:=json.Unmarshal(b,&r);parseErr!=nil{if err!=nil{return "",err};return "",parseErr}
 	if err!=nil{return r.Stopped,err}
 	if r.Stopped!=""{return r.Stopped,fmt.Errorf("認証処理が停止しました。")}
@@ -494,12 +497,30 @@ func (s *suite) authSession()(string,error){
 		return "合成同期・再開・復元成功。認証通信はオフライン",nil
 	}
 	if r.Cancelled{return "本人認証が中止されました。",errSkip}
-	if !r.Authenticated||!r.LoggedOut||r.State!="authenticated"||r.Snapshot==""{return "",fmt.Errorf("authentication did not complete")}
+	if !r.Authenticated||!r.SessionRetained||r.AuthBrokerPID<=0||r.AuthBrokerBuild==""||r.State!="authenticated"||r.Snapshot==""{return "",fmt.Errorf("authentication did not complete")}
 	m,p,err:=raw.Load(r.Snapshot)
 	if err!=nil{return "",err}
 	snap,err:=vrchatapi.DecodeSnapshot(m,p)
 	if err!=nil{return "",err}
 	if len(snap.State.Groups)!=r.Groups||len(snap.State.Favorites)!=r.Favorites||len(snap.Worlds)!=r.WorldDetails||len(snap.Unavailable)!=r.Unavailable{return "",fmt.Errorf("公式原本の件数が一致しません。")}
 	if err:=s.verifyOfficial(snap,r.Sync);err!=nil{return "",err}
-	return fmt.Sprintf("認証成功、グループ=%d お気に入り=%d 詳細=%d 取得不可=%d、原本検証・公式分類・同期基準・初期計画・ログアウト・合成同期復旧完了",r.Groups,r.Favorites,r.WorldDetails,r.Unavailable),nil
+	s.brokerPID=r.AuthBrokerPID
+	return fmt.Sprintf("認証成功、グループ=%d お気に入り=%d 詳細=%d 取得不可=%d、原本・同期計画・合成復旧検証、常駐認証 PID=%d 再利用=%t build=%s",r.Groups,r.Favorites,r.WorldDetails,r.Unavailable,r.AuthBrokerPID,r.SessionReused,r.AuthBrokerBuild),nil
+}
+
+
+// 常駐プロセスの試験用通信と、実行中のプロセスの認証維持を検証する。
+func(s *suite) authControl()(string,error){
+	b,err:=s.command("17-fixture",s.library,"auth","self-test")
+	if err!=nil{return "",err}
+	var fixture struct{Protocol int;Verified bool}
+	if err:=json.Unmarshal(b,&fixture);err!=nil||!fixture.Verified||fixture.Protocol!=authbroker.Protocol{return "",fmt.Errorf("常駐認証の合成試験に失敗しました。")}
+	if !s.fetchImages{return "名前付きパイプ・別ビルド再接続・通信版拒否・権限分離を確認",nil}
+	if s.brokerPID==0{return "合成試験成功。実認証は未確認",errSkip}
+	b,err=s.command("17",s.library,"auth","status")
+	if err!=nil{return "",err}
+	var r authbroker.Response
+	if err:=json.Unmarshal(b,&r);err!=nil{return "",err}
+	if r.PID!=s.brokerPID||r.State!="authenticated"||r.Version!=authbroker.Protocol{return "",fmt.Errorf("常駐セッションが維持されていません。")}
+	return fmt.Sprintf("常駐認証 PID=%d build=%s protocol=%d、認証維持・合成試験成功",r.PID,r.Build,r.Version),nil
 }
