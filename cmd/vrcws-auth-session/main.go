@@ -36,7 +36,7 @@ func run()(code int){
 	c,args,err:=app.Parse(os.Args[1:],exe)
 	if err!=nil{fmt.Fprintln(os.Stderr,err);return 2}
 	flags:=flag.NewFlagSet("auth-session",flag.ContinueOnError)
-	apply:=flags.Bool("apply",false,"interactive personal account experiment")
+	apply:=flags.Bool("apply",false,"本人アカウントの実験的認証")
 	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0{return 2}
 	l,err:=c.Logger("vrcws-auth-session",os.Stderr)
 	if err!=nil{fmt.Fprintln(os.Stderr,"WARN:",err)}
@@ -59,12 +59,12 @@ func interactive(ctx context.Context,root string,l *diagnostic.Logger)(r result,
 	r.State=vrchatapi.AuthUnknown
 	if err:=requireConsole();err!=nil{return r,err}
 	in:=bufio.NewReader(os.Stdin)
-	fmt.Fprintln(os.Stderr,"Unofficial VRChat personal-use authentication experiment.")
-	fmt.Fprintln(os.Stderr,"VRChat guidelines restrict requesting and storing credentials; personal-use permission is not established.")
-	fmt.Fprintln(os.Stderr,"Proceed only for your own account if this use is permitted. No favorites will be changed.")
-	fmt.Fprint(os.Stderr,"Continue? [y/N]: ")
+	fmt.Fprintln(os.Stderr,"VRChat 認証（本人利用向け試験機能）")
+	fmt.Fprintln(os.Stderr,"VRChat の利用条件上許容されることを確認した場合のみ、本人のアカウントで実行してください。")
+	fmt.Fprintln(os.Stderr,"認証情報は保存しません。お気に入りも変更しません。")
+	fmt.Fprint(os.Stderr,"認証を開始しますか？ [y/N]: ")
 	choice,err:=in.ReadString('\n')
-	if err!=nil{return r,fmt.Errorf("confirmation input failed")}
+	if err!=nil{return r,fmt.Errorf("確認入力を読み取れませんでした。")}
 	if !strings.EqualFold(strings.TrimSpace(choice),"y"){r.Cancelled=true;return r,nil}
 	s:=vrchatapi.NewSession()
 	defer s.Close()
@@ -74,39 +74,32 @@ func interactive(ctx context.Context,root string,l *diagnostic.Logger)(r result,
 		if s.State()!=vrchatapi.AuthAuthenticated{return}
 		logoutCtx,cancel:=context.WithTimeout(context.Background(),35*time.Second)
 		defer cancel()
-		if err:=s.Logout(logoutCtx);err!=nil{if retErr==nil{retErr=fmt.Errorf("session logout failed: %w",err)};return}
+		if err:=s.Logout(logoutCtx);err!=nil{if retErr==nil{retErr=fmt.Errorf("ログアウトに失敗しました: %w",err)};return}
 		r.LoggedOut=true
 	}()
 	if err:=s.Check(ctx);err!=nil{return r,err}
-	if s.State()!=vrchatapi.AuthRequired{return r,fmt.Errorf("unexpected initial authentication state")}
-	user,err:=secret(in,"VRChat username/email: ")
+	if s.State()!=vrchatapi.AuthRequired{return r,fmt.Errorf("初期認証状態が想定と異なります。")}
+	user,err:=secret(in,"VRChat のユーザー名またはメールアドレス: ")
 	if err!=nil{return r,err}
-	password,err:=secret(in,"VRChat password: ")
+	password,err:=secret(in,"VRChat のパスワード（入力は表示されません）: ")
 	if err!=nil{return r,err}
 	err=s.Login(ctx,user,password)
 	user,password="",""
 	if err!=nil{return r,err}
 	if s.State()==vrchatapi.AuthTwoFactor{
-		methods:=s.Methods()
-		method:=methods[0]
-		if len(methods)>1{
-			fmt.Fprintf(os.Stderr,"Two-factor methods: %s\nChoose method: ",strings.Join(methods,", "))
-			line,err:=in.ReadString('\n')
-			if err!=nil{return r,fmt.Errorf("two-factor selection failed")}
-			method=strings.TrimSpace(line)
-			valid:=false
-			for _,v:=range methods{if v==method{valid=true;break}}
-			if !valid{return r,fmt.Errorf("invalid two-factor selection")}
-		}
-		code,err:=secret(in,"Two-factor code ("+method+"): ")
+		fmt.Fprintln(os.Stderr,"二段階認証が必要です。コードの入力内容は表示されません。")
+		method,err:=chooseMethod(in,os.Stderr,s.Methods())
+		if err!=nil{return r,err}
+		if method==""{r.Cancelled=true;return r,nil}
+		code,err:=secret(in,methodLabel(method)+"のコードを入力してください: ")
 		if err!=nil{return r,err}
 		err=s.Verify(ctx,method,code)
 		code=""
 		if err!=nil{return r,err}
 	}
-	if s.State()!=vrchatapi.AuthAuthenticated{return r,fmt.Errorf("authentication did not complete")}
+	if s.State()!=vrchatapi.AuthAuthenticated{return r,fmt.Errorf("認証が完了しませんでした。")}
 	r.Authenticated=true
-	l.Log(diagnostic.Info,"authenticated; reading favorite groups and memberships")
+	l.Log(diagnostic.Info,"認証成功。お気に入りグループと所属を取得します。")
 	state,err:=s.ReadFavorites(ctx)
 	if err!=nil{return r,err}
 	r.Groups=len(state.Groups)
@@ -115,6 +108,6 @@ func interactive(ctx context.Context,root string,l *diagnostic.Logger)(r result,
 	if err!=nil{return r,err}
 	r.Snapshot,err=vrchatapi.SaveFavorites(root,id,state)
 	if err!=nil{return r,err}
-	l.Log(diagnostic.Info,"favorite membership saved groups=%d favorites=%d",r.Groups,r.Favorites)
+	l.Log(diagnostic.Info,"お気に入り原本を保存しました。グループ=%d お気に入り=%d",r.Groups,r.Favorites)
 	return r,nil
 }

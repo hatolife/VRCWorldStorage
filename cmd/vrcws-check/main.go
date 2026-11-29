@@ -481,20 +481,20 @@ func (s *suite) authSession()(string,error){
 		args=append(args,"--apply")
 	}
 	b,err:=s.command("16",s.library,args...)
-	if err!=nil{return "",err}
 	var r struct{Mode,State,Snapshot,Stopped string;Authenticated,Cancelled,LoggedOut bool;Groups,Favorites int}
-	if err:=json.Unmarshal(b,&r);err!=nil{return "",err}
-	if r.Stopped!=""{return "",fmt.Errorf("authentication tool stopped")}
+	if parseErr:=json.Unmarshal(b,&r);parseErr!=nil{if err!=nil{return "",err};return "",parseErr}
+	if err!=nil{return r.Stopped,err}
+	if r.Stopped!=""{return r.Stopped,fmt.Errorf("認証処理が停止しました。")}
 	if !s.fetchImages{
 		if r.Mode!="offline"||r.Authenticated||r.Snapshot!=""{return "",fmt.Errorf("unexpected live authentication")}
 		return "offline; authentication protocol tested in CI",nil
 	}
-	if r.Cancelled{return "personal authentication declined",errSkip}
+	if r.Cancelled{return "本人認証が中止されました。",errSkip}
 	if !r.Authenticated||!r.LoggedOut||r.State!="authenticated"||r.Snapshot==""{return "",fmt.Errorf("authentication did not complete")}
 	m,p,err:=raw.Load(r.Snapshot)
 	if err!=nil{return "",err}
 	state,err:=vrchatapi.DecodeFavorites(m,p)
 	if err!=nil{return "",err}
 	if len(state.Groups)!=r.Groups||len(state.Favorites)!=r.Favorites{return "",fmt.Errorf("membership count mismatch")}
-	return fmt.Sprintf("authenticated, groups=%d favorites=%d, snapshot verified, session logged out",r.Groups,r.Favorites),nil
+	return fmt.Sprintf("認証成功、グループ=%d お気に入り=%d、原本検証・ログアウト完了",r.Groups,r.Favorites),nil
 }

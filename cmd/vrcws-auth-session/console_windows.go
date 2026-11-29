@@ -12,7 +12,7 @@ var setConsoleMode=syscall.NewLazyDLL("kernel32.dll").NewProc("SetConsoleMode")
 
 func requireConsole()error{
 	var mode uint32
-	if err:=syscall.GetConsoleMode(syscall.Handle(os.Stdin.Fd()),&mode);err!=nil{return fmt.Errorf("interactive Windows console required")}
+	if err:=syscall.GetConsoleMode(syscall.Handle(os.Stdin.Fd()),&mode);err!=nil{return fmt.Errorf("Windows の対話コンソールで実行してください。")}
 	return nil
 }
 
@@ -20,12 +20,12 @@ func requireConsole()error{
 func secret(in *bufio.Reader,prompt string)(string,error){
 	h:=syscall.Handle(os.Stdin.Fd())
 	var mode uint32
-	if err:=syscall.GetConsoleMode(h,&mode);err!=nil{return "",fmt.Errorf("interactive console required")}
-	if r,_,_:=setConsoleMode.Call(uintptr(h),uintptr(mode &^ 4));r==0{return "",fmt.Errorf("cannot disable console echo")}
+	if err:=syscall.GetConsoleMode(h,&mode);err!=nil{return "",fmt.Errorf("対話コンソールが必要です。")}
+	if r,_,_:=setConsoleMode.Call(uintptr(h),uintptr(mode &^ 4));r==0{return "",fmt.Errorf("コンソールの入力表示を無効化できませんでした。")}
 	defer setConsoleMode.Call(uintptr(h),uintptr(mode))
 	fmt.Fprint(os.Stderr,prompt)
 	line,err:=in.ReadString('\n')
 	fmt.Fprintln(os.Stderr)
-	if err!=nil{return "",fmt.Errorf("secret input failed")}
+	if err!=nil{return "",fmt.Errorf("認証情報の入力を読み取れませんでした。")}
 	return strings.TrimRight(line,"\r\n"),nil
 }
