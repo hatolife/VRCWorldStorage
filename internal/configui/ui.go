@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"html/template"
 	"io"
@@ -22,7 +21,9 @@ var page = template.Must(template.New("config").Parse(`<!doctype html>
 <title>VRCWorldStorage 設定</title><style>body{font:16px system-ui;max-width:750px;margin:32px auto;padding:0 16px}label{display:block;margin:12px 0}textarea{width:100%;font:14px monospace;min-height:240px}button{padding:8px 14px;margin:4px}</style>
 <h1>VRCWorldStorage 設定</h1><p>作業ルート: {{.Root}}</p><p>現在は初期実装。設定はログ機能のみ対応。</p>
 <form method="post" action="save"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="revision" value="{{.Revision}}">
-<label>設定 JSON<textarea name="config" required>{{.JSON}}</textarea></label><button>保存</button></form>
+<label>コンソールログ <select name="consoleLevel">{{range .Levels}}<option value="{{.}}" {{if eq . $.ConsoleLevel}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label>ファイルログ <select name="fileLevel">{{range .Levels}}<option value="{{.}}" {{if eq . $.FileLevel}}selected{{end}}>{{.}}</option>{{end}}</select></label>
+<label><input type="checkbox" name="fileEnabled" value="true" {{if .FileEnabled}}checked{{end}}> ファイルログを有効にする</label><button>保存</button></form>
 <form method="post" action="reset"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="revision" value="{{.Revision}}"><button>既定値に戻して保存</button></form>
 <p><a href="./">再読み込み</a></p><form method="post" action="stop"><input type="hidden" name="token" value="{{.Token}}"><button>終了</button></form></html>`))
 
@@ -74,10 +75,8 @@ func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == "GET" && r.URL.Path == base {
 		s, err := config.Load(u.Root)
 		if err != nil { http.Error(w, "invalid configuration; edit file manually", 409); return }
-		b, err := json.MarshalIndent(s.Config, "", "\t")
-		if err != nil { http.Error(w, "encoding failed", 500); return }
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_ = page.Execute(w, map[string]string{"Root":u.Root,"Token":u.Token,"Revision":s.Revision,"JSON":string(b)})
+		_ = page.Execute(w, map[string]any{"Root":u.Root,"Token":u.Token,"Revision":s.Revision,"Levels":[]string{"trace","debug","info","warn","error","off"},"ConsoleLevel":s.Config.Log.ConsoleLevel,"FileLevel":s.Config.Log.FileLevel,"FileEnabled":s.Config.Log.FileEnabled})
 		return
 	}
 	if r.Method != "POST" { http.NotFound(w,r); return }
@@ -93,8 +92,10 @@ func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case base+"save",base+"reset":
 		c := config.Default()
 		if r.URL.Path == base+"save" {
-			c, err = config.Decode([]byte(r.PostForm.Get("config")))
-			if err != nil { http.Error(w,"invalid configuration",400); return }
+			c.Log.ConsoleLevel = r.PostForm.Get("consoleLevel")
+			c.Log.FileLevel = r.PostForm.Get("fileLevel")
+			c.Log.FileEnabled = r.PostForm.Get("fileEnabled") == "true"
+			if err := config.Validate(c); err != nil { http.Error(w,"invalid configuration",400); return }
 		}
 		if err := config.Save(u.Root,c,r.PostForm.Get("revision")); err != nil { http.Error(w,"save failed; reload configuration",409); return }
 		if u.Log != nil { u.Log.Log(diagnostic.Info,"configuration saved via UI") }
