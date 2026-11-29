@@ -28,7 +28,7 @@ func NewPublicFetcher() *PublicFetcher {
 	return &PublicFetcher{
 		client:&http.Client{
 			Timeout:25*time.Second,
-			Transport:&http.Transport{Proxy:nil,DisableCompression:true,MaxIdleConns:1,MaxConnsPerHost:1,IdleConnTimeout:30*time.Second},
+			Transport:&http.Transport{Proxy:nil,DisableCompression:true,DisableKeepAlives:true,MaxConnsPerHost:1},
 			CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse},
 		},
 		interval:2*time.Second,
@@ -51,7 +51,7 @@ func (f *PublicFetcher) Fetch(ctx context.Context,root,id,value string)(bool,err
 	req.Header.Set("User-Agent","VRCWorldStorage/0.0.1 https://github.com/hatolife/VRCWorldStorage/issues")
 	req.Header.Set("Accept","image/png, image/jpeg")
 	resp,err:=f.client.Do(req)
-	f.next=time.Now().Add(f.interval)
+	defer func(){f.next=time.Now().Add(f.interval)}()
 	if err!=nil{return false,fmt.Errorf("thumbnail network request failed")}
 	defer resp.Body.Close()
 	if resp.StatusCode==404{return false,nil}

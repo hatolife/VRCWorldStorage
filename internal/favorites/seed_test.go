@@ -39,3 +39,14 @@ func TestSeedRejectsMultipleGroups(t *testing.T){
 	s,err:=Scan(root)
 	if err!=nil||len(s.Entries)!=0{t.Fatal(s,err)}
 }
+
+func TestSeedName(t *testing.T){
+	used:=map[string]bool{}
+	first,err:=seedName("World",a,used)
+	if err!=nil||first!="World.url"{t.Fatal(first,err)}
+	second,err:=seedName("world",b,used)
+	if err!=nil||second!="world [01234567].url"{t.Fatal(second,err)}
+	third,err:=seedName("World",a,used)
+	if err!=nil||third!="World ["+a+"].url"{t.Fatal(third,err)}
+	if _,err:=seedName("World",a,used);err==nil{t.Fatal("occupied path accepted")}
+}

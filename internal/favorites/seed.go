@@ -3,7 +3,11 @@ package favorites
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"sort"
 	"time"
 
@@ -41,6 +45,13 @@ func Seed(ctx context.Context, root, snapshot string) (SeedResult,error) {
 	sort.Strings(groups)
 	for _,name:=range groups{
 		dir:="Local/Imported/"+m.Source+"/"+groupName(name)
+		used:=map[string]bool{}
+		fullDir:=filepath.Join(root,"favorites",filepath.FromSlash(dir))
+		if err:=safepath.Check(fullDir);err==nil{
+			items,err:=os.ReadDir(fullDir)
+			if err!=nil{return r,err}
+			for _,item:=range items{used[strings.ToLower(item.Name())]=true}
+		}else if !os.IsNotExist(err){return r,err}
 		for _,v:=range e.Groups[name]{
 			if err:=ctx.Err();err!=nil{return r,err}
 			id:=v.WorldID
@@ -53,7 +64,7 @@ func Seed(ctx context.Context, root, snapshot string) (SeedResult,error) {
 			if _,err:=readSmall(filepath.Join(root,"data","worlds",id,"world.json"),32<<20);err!=nil{return r,err}
 			title:=""
 			if w:=e.Worlds[id];w.Name!=nil{title=*w.Name}
-			file,err:=Name(title,id)
+			file,err:=seedName(title,id,used)
 			if err!=nil{return r,err}
 			target.Entries=append(target.Entries,Entry{id,dir+"/"+file})
 			for _,d:=range []string{"Local/Imported","Local/Imported/"+m.Source,dir}{
@@ -77,4 +88,19 @@ func Seed(ctx context.Context, root, snapshot string) (SeedResult,error) {
 	r.Added=len(assigned)
 	_,err=checkpoint(root,time.Now(),true)
 	return r,err
+}
+
+// 名前だけで識別せず、衝突時だけ ID を付加する。
+func seedName(title,id string,used map[string]bool)(string,error){
+	full,err:=Name(title,id)
+	if err!=nil{return "",err}
+	base:=strings.TrimSuffix(full," ["+id+"].url")
+	for _,name:=range []string{base+".url",base+" ["+id[5:13]+"].url",full}{
+		key:=strings.ToLower(name)
+		if !used[key]{
+			used[key]=true
+			return name,nil
+		}
+	}
+	return "",fmt.Errorf("all shortcut names occupied for %s",id)
 }
