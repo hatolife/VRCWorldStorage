@@ -79,3 +79,5 @@ _app\vrcws.exe mock demo
 11 - mock.bat も同じ操作を行う。実アカウント、実 API、現在の管理用分類に触れない。合成データの原本取得・画像・分類・容量満杯の二群交換・応答喪失・失敗注入・再開・復旧を検証し、data/mock-runs/demo-* に結果を残す。09 - image.bat と 10 - favorites.bat は対応 EXE への引数委譲。実機確認は [real-machine-check.md](real-machine-check.md) を参照。
 
 ルート移動や ICO 生成後は `favorites repair-icons` で変更候補を表示し、`favorites repair-icons --apply` で既存 .url のアイコン欄のみ修復する。URL、ファイル名、その他の項目は維持する。ICO 未生成の参照は対象外。模擬 demo は画像の途中失敗後も確定済み画像を再利用することを検証する。
+
+`favorites unassigned` は正常な全分類走査と正本から、過去にお気に入りだった未所属ワールドを JSON で列挙する。任意の Local 分類への再登録は `favorites add` を使用する。異常な走査結果を過去のお気に入りとして扱わない。

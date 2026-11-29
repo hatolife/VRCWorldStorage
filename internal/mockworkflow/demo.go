@@ -73,8 +73,10 @@ func Run(ctx context.Context,root string,report func(string))(Result,error){
 	for _,f:=range snap.State.Favorites{
 		if _,err:=worldimage.Generate(dir,f.World);err!=nil{return out,err}
 	}
+	if u,err:=favorites.Unassigned(dir);err!=nil||len(u)!=2{return out,fmt.Errorf("unassigned before classification: %v",err)}
 	if err:=favorites.InitRemoteGroups(dir,snap.State);err!=nil{return out,err}
 	if _,err:=favorites.ImportRemote(dir,snap,true,false,false);err!=nil{return out,err}
+	if u,err:=favorites.Unassigned(dir);err!=nil||len(u)!=0{return out,fmt.Errorf("unassigned after classification: %v",err)}
 	local,err:=favorites.Scan(dir)
 	if err!=nil{return out,err}
 	base,err:=syncplan.Desired(local,snap.State)

@@ -2,6 +2,7 @@ package favorites
 
 import (
 	"os"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -61,4 +62,23 @@ func TestRestoreMissingDirectory(t *testing.T){
 	if _,err:=Restore(root,"current",true);err!=nil{t.Fatal(err)}
 	if _,err:=os.Stat(p);err!=nil{t.Fatal(err)}
 	if _,err:=Scan(root);err!=nil{t.Fatal(err)}
+}
+
+
+func TestRestoreInterrupted(t *testing.T){
+	root:=fixture(t)
+	p,err:=Add(root,"one",a,"first")
+	if err!=nil{t.Fatal(err)}
+	original,err:=Scan(root)
+	if err!=nil{t.Fatal(err)}
+	if _,err:=Checkpoint(root,time.Now(),false);err!=nil{t.Fatal(err)}
+	target:=original
+	target.Entries=append([]Entry{},original.Entries...)
+	target.Entries[0].Path="Local/one/renamed.url"
+	result,err:=applyStateWithFault(root,original,target,true,func()error{return fmt.Errorf("injected interruption")})
+	if err==nil||result.Backup==""{t.Fatal(result,err)}
+	if _,err:=os.Stat(filepath.Join(result.Backup,"backup.json"));err!=nil{t.Fatal(err)}
+	if _,err:=os.Stat(p);!os.IsNotExist(err){t.Fatal("fault did not follow removal")}
+	if _,err:=Restore(root,"current",true);err!=nil{t.Fatal(err)}
+	if _,err:=os.Stat(p);err!=nil{t.Fatal(err)}
 }

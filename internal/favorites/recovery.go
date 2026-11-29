@@ -205,7 +205,9 @@ func Restore(root,which string,apply bool)(RestoreResult,error){
 	return applyState(root,current,target.State,apply)
 }
 
-func applyState(root string,current,target State,apply bool)(RestoreResult,error){
+func applyState(root string,current,target State,apply bool)(RestoreResult,error){return applyStateWithFault(root,current,target,apply,nil)}
+
+func applyStateWithFault(root string,current,target State,apply bool,afterRemove func()error)(RestoreResult,error){
 	r:=RestoreResult{RetainedDirectories:[]string{}}
 	if err:=validateState(target);err!=nil{return r,err}
 	r.Diff=Compare(current,target)
@@ -260,6 +262,7 @@ func applyState(root string,current,target State,apply bool)(RestoreResult,error
 		got,err:=readSmall(full(p),64<<10)
 		if err!=nil||!bytes.Equal(got,want){return r,fmt.Errorf("shortcut changed before removal: %q",p)}
 		if err:=os.Remove(full(p));err!=nil{return r,err}
+		if afterRemove!=nil{if err:=afterRemove();err!=nil{return r,err}}
 	}
 	for _,p:=range target.Directories{if err:=safepath.EnsureDir(full(p));err!=nil{return r,err}}
 	paths:=make([]string,0,len(add))
