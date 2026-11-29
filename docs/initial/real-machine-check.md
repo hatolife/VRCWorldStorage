@@ -1,5 +1,9 @@
 # 実機確認手順（G1 / E02）
 
+## 一括自動確認
+
+00 - check-all.bat を実行すると 01〜11 相当の自動確認と終了コード一覧が得られる。03 は HTTP 操作で代替し、09/10 は合成データを使う。結果は data/check-runs/check-*/summary.txt と summary.json に保存される。実データ件数の目視照合や Explorer 操作は以下の個別手順で確認する。詳細は [operations.md](operations.md)。
+
 ## 準備
 
 GitHub Releases の最新の成功済み開発 ZIP を新規フォルダへ展開する。旧版の管理データは移行しない。既存 VRCX/VRCX-0 の DB は読み取りのみ。作業用フォルダへのコピーを使ってもよい。実アカウントへの接続・書き込みは現在無効。

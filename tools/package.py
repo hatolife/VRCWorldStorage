@@ -103,11 +103,12 @@ def main():
 		copy_licenses(repo, app, env)
 		shutil.copytree(repo / "docs", app / "docs")
 		(app / "build-info.json").write_text(json.dumps({"version": version, "timestamp": stamp.isoformat(), "commit": sha, "os": "windows", "arch": "amd64", "identifier": identifier}, indent="\t") + "\n", encoding="utf-8")
-		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility.\nRun 01 - doctor.bat to inspect the environment. Run 02 - config-init.bat to create settings. Run 03 - config-ui.bat and open the printed URL.\nSee CHECK.md for the real-machine checklist and USAGE.md for commands.\n", encoding="utf-8")
+		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility.\nRun 00 - check-all.bat for the automated report, or run 01 - doctor.bat to inspect the environment. Run 02 - config-init.bat to create settings. Run 03 - config-ui.bat and open the printed URL.\nSee CHECK.md for the real-machine checklist and USAGE.md for commands.\n", encoding="utf-8")
 		for number, command, arguments in ((1, "doctor", ""), (2, "config-init", ""), (3, "config-ui", ""), (4, "vrcx-export", "%*"), (6, "raw-reuse", "%*"), (7, "raw", "verify %*"), (8, "archive-import", "%*"), (9, "image", "%*"), (10, "favorites", "%*"), (11, "mock", "demo")):
 			invocation = {"config-init": "config init", "config-ui": "config ui"}.get(command, command)
 			write_bat(root / f"{number:02} - {command}.bat", f'"%~dp0_app\\vrcws.exe" --root "%~dp0." {invocation} {arguments}'.rstrip())
 		write_bat(root / "05 - vrcx0-export.bat", 'if "%~1"=="" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export --db "%~1"\n)')
+		write_bat(root / "00 - check-all.bat", '"%~dp0_app\\\\vrcws.exe" --root "%~dp0." check')
 		(root / "USAGE.md").write_text((repo / "docs" / "initial" / "operations.md").read_text(encoding="utf-8").replace("(real-machine-check.md)", "(CHECK.md)"), encoding="utf-8")
 		(root / "CHECK.md").write_text((repo / "docs" / "initial" / "real-machine-check.md").read_text(encoding="utf-8").replace("(operations.md)", "(USAGE.md)"), encoding="utf-8")
 		with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as z:
@@ -120,7 +121,7 @@ def main():
 			if expected not in names:
 				raise RuntimeError(f"Missing package entry: {expected}")
 		bats = [name for name in names if name.endswith(".bat")]
-		assert len(bats) == 11
+		assert len(bats) == 12
 		for name in bats:
 			content = z.read(name)
 			assert content.startswith(BAT_HEADER.replace("\n", "\r\n").encode("ascii"))
@@ -235,6 +236,18 @@ def main():
 			assert str(icon) in shortcut.read_text(encoding="utf-8")
 			assert not run("favorites", "unassigned")
 			assert len(run("favorites", "scan")["entries"]) == 1
+			# ダブルクリック相当の一括確認を実際の配布 BAT から実施する。
+			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "00 - check-all.bat")], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=240, check=True)
+			assert "ERRORLEVEL=0" in p.stderr.splitlines()
+			assert "PASS=11 FAIL=0 SKIP=0" in p.stdout, p.stdout
+			report = next((root / "data" / "check-runs").glob("check-*"))
+			results = json.loads((report / "summary.json").read_text(encoding="utf-8"))
+			assert len(results) == 11 and all(r["status"] == "PASS" for r in results)
+			assert (report / "summary.txt").is_file()
+			# 一括確認の実行で既存の分類・原本 DB が変化しないことを確認する。
+			assert shortcut.is_file()
+			assert (appdata / "VRCX" / "VRCX.sqlite3").read_bytes() == before
+			assert (appdata / "VRCX-0" / "VRCX-0.sqlite3").read_bytes() == before
 			print("Extracted ZIP end-to-end offline and mock workflow passed")
 	print(target)
 
