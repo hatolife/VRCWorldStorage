@@ -21,9 +21,9 @@ func TestProbe(t *testing.T){
 	})
 	ctx:=context.Background()
 	r,err:=probe(ctx,false,transport)
-	if err!=nil||r.Requests!=0||calls!=0||r.Authenticated{t.Fatal(r,err)}
+	if err!=nil||r.Requests!=0||calls!=0||r.Authenticated||r.State!=AuthUnknown{t.Fatal(r,err)}
 	r,err=probe(ctx,true,transport)
-	if err!=nil||r.Requests!=1||calls!=1||r.HTTPStatus!=401||!r.AuthenticationRequired||r.Authenticated{t.Fatal(r,err)}
+	if err!=nil||r.Requests!=1||calls!=1||r.HTTPStatus!=401||!r.AuthenticationRequired||r.Authenticated||r.State!=AuthRequired{t.Fatal(r,err)}
 	for _,v:=range []int{200,302,403,429,503}{
 		status=v
 		r,err=probe(ctx,true,transport)

@@ -14,6 +14,7 @@ type Result struct {
 	Endpoint string
 	Requests int
 	HTTPStatus int
+	State AuthState
 	AuthenticationRequired bool
 	Authenticated bool
 	Stopped string
@@ -27,7 +28,7 @@ func Probe(ctx context.Context,apply bool)(Result,error){
 }
 
 func probe(ctx context.Context,apply bool,transport http.RoundTripper)(Result,error){
-	r:=Result{Endpoint:Endpoint}
+	r:=Result{Endpoint:Endpoint,State:AuthUnknown}
 	if !apply{return r,nil}
 	client:=&http.Client{Transport:transport,Timeout:25*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
 	req,err:=http.NewRequestWithContext(ctx,http.MethodGet,Endpoint,nil)
@@ -40,9 +41,15 @@ func probe(ctx context.Context,apply bool,transport http.RoundTripper)(Result,er
 	defer resp.Body.Close()
 	// 応答本体・Cookie・ヘッダーを保存しない。401 だけを期待する。
 	r.HTTPStatus=resp.StatusCode
+	var flow AuthFlow
+	// 未認証の probe では 200 応答をログイン成功とみなさない。
 	if r.HTTPStatus==http.StatusUnauthorized{
+		_ = flow.ObserveCurrentUser(r.HTTPStatus,nil)
+		r.State=flow.State
 		r.AuthenticationRequired=true
 		return r,nil
 	}
+	_ = flow.observeStatus(r.HTTPStatus)
+	r.State=flow.State
 	return r,fmt.Errorf("unexpected API HTTP %d; stopped without retry",r.HTTPStatus)
 }

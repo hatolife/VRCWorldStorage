@@ -446,14 +446,14 @@ func (s *suite) apiProbe()(string,error){
 	}
 	b,err:=s.command("15",s.library,args...)
 	if err!=nil{return "",err}
-	var r struct{Requests,HTTPStatus int;AuthenticationRequired,Authenticated bool;Stopped string}
+	var r struct{Requests,HTTPStatus int;AuthenticationRequired,Authenticated bool;State,Stopped string}
 	if err:=json.Unmarshal(b,&r);err!=nil{return "",err}
 	if r.Authenticated||r.Stopped!=""{return "",fmt.Errorf("unexpected authentication result")}
 	if len(args)==1{
-		if r.Requests!=0||r.HTTPStatus!=0{return "",fmt.Errorf("unexpected live API request")}
+		if r.Requests!=0||r.HTTPStatus!=0||r.State!="unknown"{return "",fmt.Errorf("unexpected live API request")}
 		if s.fetchImages{return "live probe not attempted after thumbnail failure",errSkip}
 		return "offline preview; live authentication boundary not tested",nil
 	}
-	if r.Requests!=1||r.HTTPStatus!=401||!r.AuthenticationRequired{return "",fmt.Errorf("API authentication boundary mismatch")}
+	if r.Requests!=1||r.HTTPStatus!=401||!r.AuthenticationRequired||r.State!="authentication_required"{return "",fmt.Errorf("API authentication boundary mismatch")}
 	return "VRChat API HTTP 401; authentication required; no credentials supplied; not logged in",nil
 }

@@ -75,3 +75,7 @@ VRChat 自身が使用する API は一般開発者向けの安定した公式 S
 ## VRCX 相当の認証目標
 
 [VRCX auth store](https://github.com/vrcx-team/VRCX/blob/master/src/stores/auth.js) と [コミュニティ仕様](https://vrchat.community/reference/get-current-user) を照合。初期の目標は本人アカウントのログイン、メール OTP / TOTP、セッション状態確認、再利用、失効・再認証、ログアウト。複数アカウント管理は後回し。VRCX の現行実装は資格情報・Cookie の保持に対応するが、これ自体は VRChat の認可を示さない。現行ガイドラインの要求・保存禁止と両立する実認証の委譲経路は未確定。秘密を扱わない認証応答判定から進める。
+
+## 認証応答の状態管理
+
+内部 vrchatapi.AuthFlow で認証要求、emailOtp/TOTP/OTP の要求、検証後の再確認、認証成立、失効、403 拒否、429 制限、異常応答を区別する。二段階認証の verified=true のみでログイン済みと判断せず、現在ユーザー応答を再確認する。合成応答でテストし、利用者 ID・秘密・応答本文は保存しない。実際のログイン要求やコード送信はまだ実装せず、利用条件を確認した接続経路から呼び出す前提とする。自己利用を一般配布と区別して検討するが、公式ガイドラインに自己利用の明示的例外は確認できていない。参考: https://vrchat.community/reference/verify2faemail-code 、https://next.vrchat.community/reference/verify2fa 。
