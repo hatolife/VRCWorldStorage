@@ -2,3 +2,9 @@ __pycache__/
 *.pyc
 /vrcx-favorites.json
 /vrcx-favorites-*.json
+/bin/
+/dist/
+/data/
+/favorites/
+/_app/
+*.exe
