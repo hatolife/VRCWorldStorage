@@ -108,7 +108,7 @@ def main():
 			invocation = {"config-init": "config init", "config-ui": "config ui"}.get(command, command)
 			write_bat(root / f"{number:02} - {command}.bat", f'"%~dp0_app\\vrcws.exe" --root "%~dp0." {invocation} {arguments}'.rstrip())
 		write_bat(root / "05 - vrcx0-export.bat", 'if "%~1"=="" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export --db "%~1"\n)')
-		write_bat(root / "00 - check-all.bat", '"%~dp0_app\\\\vrcws.exe" --root "%~dp0." check')
+		write_bat(root / "00 - check-all.bat", '"%~dp0_app\\\\vrcws.exe" --root "%~dp0." check %*')
 		write_bat(root / "12 - prepare-local.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." prepare-local %*')
 		write_bat(root / "13 - open-favorites.bat", 'if exist "%~dp0favorites\\." (\n\tstart "" "%~dp0favorites"\n) else (\n\t>&2 echo Run 12 - prepare-local.bat first.\n\tcmd /c exit 1\n)')
 		write_bat(root / "14 - fetch-thumbnails.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." fetch-thumbnails %*')
@@ -124,7 +124,12 @@ def main():
 			if expected not in names:
 				raise RuntimeError(f"Missing package entry: {expected}")
 		bats = [name for name in names if name.endswith(".bat")]
-		assert len(bats) == 15
+		# 配布 BAT の全番号が一括確認に登録されていることを検証する。
+		import re
+		numbers = [re.fullmatch(r"(\d{2}) - .+\.bat", name).group(1) for name in bats]
+		assert len(numbers) == len(set(numbers)) and "00" in numbers
+		check_numbers = re.findall(r's\.step\("(\d{2})",', (repo / "cmd" / "vrcws-check" / "main.go").read_text(encoding="utf-8"))
+		assert sorted(check_numbers) == sorted(n for n in numbers if n != "00"), (numbers, check_numbers)
 		for name in bats:
 			content = z.read(name)
 			assert content.startswith(BAT_HEADER.replace("\n", "\r\n").encode("ascii"))
@@ -240,13 +245,15 @@ def main():
 			assert not run("favorites", "unassigned")
 			assert len(run("favorites", "scan")["entries"]) == 1
 			# ダブルクリック相当の一括確認を実際の配布 BAT から実施する。
-			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "00 - check-all.bat")], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=240, check=True)
+			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "00 - check-all.bat"), "--no-explorer"], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=240, check=True)
 			assert "ERRORLEVEL=0" in p.stderr.splitlines()
-			assert "PASS=11 FAIL=0 SKIP=0" in p.stdout, p.stdout
+			assert f"PASS={len(check_numbers)} FAIL=0 SKIP=0" in p.stdout, p.stdout
 			report = next((root / "data" / "check-runs").glob("check-*"))
 			results = json.loads((report / "summary.json").read_text(encoding="utf-8"))
-			assert len(results) == 11 and all(r["status"] == "PASS" for r in results)
+			assert [r["number"] for r in results] == sorted(check_numbers) and all(r["status"] == "PASS" for r in results)
 			assert (report / "summary.txt").is_file()
+			assert len(list((report / "library" / "favorites").rglob("*.url"))) == 1
+			assert json.loads((report / "14-preview.stdout.json").read_text(encoding="utf-8"))["Requests"] == 0
 			# 一括確認の実行で既存の分類・原本 DB が変化しないことを確認する。
 			assert shortcut.is_file()
 			assert (appdata / "VRCX" / "VRCX.sqlite3").read_bytes() == before

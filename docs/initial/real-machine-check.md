@@ -2,7 +2,7 @@
 
 ## 一括自動確認
 
-00 - check-all.bat を実行すると 01〜11 相当の自動確認と終了コード一覧が得られる。03 は HTTP 操作で代替し、09/10 は合成データを使う。結果は data/check-runs/check-*/summary.txt と summary.json に保存される。実データ件数の目視照合や Explorer 操作は以下の個別手順で確認する。詳細は [operations.md](operations.md)。
+00 - check-all.bat を実行すると 全番号付き BAT（現在 01〜14）相当の自動確認と終了コード一覧が得られる。03 は HTTP 操作で代替し、09/10 は合成データを使う。結果は data/check-runs/check-*/summary.txt と summary.json に保存される。12〜14 も自動実行し、実データの試験用分類を生成して Explorer で開く。外部通信も検証する場合は 00 に --apply を指定する。実データ件数の目視照合や Explorer の描画・操作は別途確認する。詳細は [operations.md](operations.md)。
 
 ## 実データの Explorer 操作
 

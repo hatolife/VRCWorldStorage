@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"flag"
 	"image"
 	"image/color"
 	"image/png"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,7 +37,10 @@ type stepResult struct {
 }
 
 type suite struct {
-	dir, exe, work, synthetic string
+	dir, exe, work, synthetic, library string
+	fetchImages bool
+	imageLimit int
+	openExplorer bool
 	env []string
 	imports config.Import
 	snapshots map[string]string
@@ -58,16 +63,20 @@ func run() int {
 	if err!=nil{fmt.Fprintln(os.Stderr,err);return 1}
 	c,args,err:=app.Parse(os.Args[1:],exe)
 	if err!=nil{fmt.Fprintln(os.Stderr,err);return 2}
-	if len(args)!=0{fmt.Fprintln(os.Stderr,"Usage: vrcws-check");return 2}
+	flags:=flag.NewFlagSet("check",flag.ContinueOnError)
+	fetchImages:=flags.Bool("apply",false,"allow public thumbnail requests")
+	imageLimit:=flags.Int("limit",20,"maximum public thumbnail requests (1-400)")
+	noExplorer:=flags.Bool("no-explorer",false,"verify Explorer target without launching Explorer")
+	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0||*imageLimit<1||*imageLimit>400{return 2}
 	parent:=filepath.Join(c.Root,"data","check-runs")
 	if err:=safepath.EnsureDir(parent);err!=nil{fmt.Fprintln(os.Stderr,err);return 1}
 	dir,err:=os.MkdirTemp(parent,"check-")
 	if err!=nil{fmt.Fprintln(os.Stderr,err);return 1}
 	name:="vrcws"
 	if runtime.GOOS=="windows"{name+=".exe"}
-	s:=suite{dir:dir,exe:filepath.Join(filepath.Dir(exe),name),work:filepath.Join(dir,"work"),synthetic:filepath.Join(dir,"synthetic"),imports:c.Import,snapshots:map[string]string{}}
+	s:=suite{dir:dir,exe:filepath.Join(filepath.Dir(exe),name),work:filepath.Join(dir,"work"),synthetic:filepath.Join(dir,"synthetic"),imports:c.Import,snapshots:map[string]string{},library:filepath.Join(dir,"library"),fetchImages:*fetchImages,imageLimit:*imageLimit,openExplorer:!*noExplorer&&runtime.GOOS=="windows"}
 	for _,e:=range os.Environ(){if !strings.HasPrefix(strings.ToUpper(e),"VRCWS_"){s.env=append(s.env,e)}}
-	for _,p:=range []string{s.work,s.synthetic}{if err:=os.Mkdir(p,0700);err!=nil{fmt.Fprintln(os.Stderr,err);return 1}}
+	for _,p:=range []string{s.work,s.synthetic,s.library}{if err:=os.Mkdir(p,0700);err!=nil{fmt.Fprintln(os.Stderr,err);return 1}}
 	fmt.Println("Build:",buildinfo.String())
 	fmt.Println("Report:",dir)
 	fmt.Println("All writes are isolated; source databases are read-only.")
@@ -82,10 +91,14 @@ func run() int {
 	s.step("09","image (synthetic)",s.image)
 	s.step("10","favorites (synthetic)",s.favorites)
 	s.step("11","mock demo",s.mock)
+	s.step("12","prepare-local",s.prepareLibrary)
+	s.step("13","open-favorites",s.explorer)
+	s.step("14","fetch-thumbnails",s.thumbnails)
 	var summary strings.Builder
 	fmt.Fprintln(&summary,"Build:",buildinfo.String())
 	fmt.Fprintln(&summary,"Report:",dir)
-	fmt.Fprintln(&summary,"No live VRChat API; Explorer rendering/drag-and-drop remain manual.")
+	fmt.Fprintln(&summary,"Library:",filepath.Join(s.library,"favorites"))
+	fmt.Fprintf(&summary,"Public thumbnail requests enabled: %t; Explorer rendering/drag-and-drop remain manual.\n",s.fetchImages)
 	fmt.Fprintln(&summary,"NUMBER  STATUS  EXIT  OPERATION / DETAIL")
 	code:=0
 	pass,fail,skip:=0,0,0
@@ -128,7 +141,9 @@ func (s *suite) tool(name string) string {
 
 // 標準出力と診断を分け、子プロセスの実際の終了コードを保存する。
 func (s *suite) command(label,root string,args ...string)([]byte,error){
-	ctx,cancel:=context.WithTimeout(context.Background(),3*time.Minute)
+	timeout:=3*time.Minute
+	if label=="14-apply"{timeout=time.Duration(s.imageLimit)*28*time.Second+3*time.Minute}
+	ctx,cancel:=context.WithTimeout(context.Background(),timeout)
 	defer cancel()
 	// Doctor でディスパッチャを検証し、他はタイムアウト時に子を残さないため直接起動する。
 	target:=s.exe
@@ -138,6 +153,7 @@ func (s *suite) command(label,root string,args ...string)([]byte,error){
 	var stdout,stderr bytes.Buffer
 	cmd.Stdout=&stdout
 	cmd.Stderr=&stderr
+	if label=="14-apply"{cmd.Stderr=io.MultiWriter(&stderr,os.Stderr)}
 	err:=cmd.Run()
 	code:=0
 	if err!=nil{code=1;var e *exec.ExitError;if errors.As(err,&e)&&e.ExitCode()>=0{code=e.ExitCode()}}
@@ -342,4 +358,67 @@ func (s *suite) mock()(string,error){
 	if err:=json.Unmarshal(b,&r);err!=nil{return "",err}
 	if r.Worlds!=2||r.Operations!=4||!r.Verified||!r.Recovered{return "",fmt.Errorf("unexpected mock result")}
 	return "Worlds=2 Operations=4 Verified=true Recovered=true",nil
+}
+
+// 取得済み原本から実操作用の独立ライブラリを準備する。
+func (s *suite) prepareLibrary()(string,error){
+	if len(s.snapshots)==0{return "",errSkip}
+	source:="vrcx"
+	if s.snapshots[source]==""{source="vrcx0"}
+	if _,err:=s.command("12-init",s.library,"config","init");err!=nil{return "",err}
+	cfg,err:=config.Load(s.library)
+	if err!=nil{return "",err}
+	cfg.Config.Import=s.imports
+	if err:=config.Save(s.library,cfg.Config,cfg.Revision);err!=nil{return "",err}
+	b,err:=s.command("12",s.library,"prepare-local","--source",source,"--snapshot",s.snapshots[source])
+	if err!=nil{return "",err}
+	var r struct{Worlds,Icons,MissingImages,ImageErrors int;Shortcuts struct{Added,AlreadyClassified,Total int}}
+	if err:=json.Unmarshal(b,&r);err!=nil{return "",err}
+	m,p,err:=raw.Load(s.snapshots[source])
+	if err!=nil{return "",err}
+	e,err:=vrcx.Decode(m,p)
+	if err!=nil{return "",err}
+	state,err:=favorites.Scan(s.library)
+	if err!=nil{return "",err}
+	if r.Worlds!=e.WorldCount||r.Shortcuts.Added!=e.WorldCount||r.Shortcuts.Total!=e.WorldCount||r.Shortcuts.AlreadyClassified!=0||len(state.Entries)!=e.WorldCount||r.Icons+r.MissingImages+r.ImageErrors!=r.Worlds||r.ImageErrors!=0{return "",fmt.Errorf("library result mismatch")}
+	for _,v:=range state.Entries{if _,ok:=e.Worlds[v.ID];!ok{return "",fmt.Errorf("unexpected classified ID")}}
+	return fmt.Sprintf("source=%s worlds=%d shortcuts=%d icons=%d missing=%d",source,r.Worlds,r.Shortcuts.Added,r.Icons,r.MissingImages),nil
+}
+
+// Explorer の起動先を確認し、Windows では開く。描画は目視確認とする。
+func (s *suite) explorer()(string,error){
+	path:=filepath.Join(s.library,"favorites")
+	if err:=safepath.Check(path);err!=nil{if os.IsNotExist(err){return "",errSkip};return "",err}
+	info,err:=os.Stat(path)
+	if err!=nil{return "",err}
+	if !info.IsDir(){return "",fmt.Errorf("invalid Explorer target")}
+	if !s.openExplorer{return "Explorer target verified; window launch disabled",nil}
+	win:=os.Getenv("SystemRoot")
+	if !filepath.IsAbs(win){return "",fmt.Errorf("SystemRoot unavailable")}
+	cmd:=exec.Command(filepath.Join(win,"explorer.exe"),path)
+	if err:=cmd.Start();err!=nil{return "",err}
+	if err:=cmd.Process.Release();err!=nil{return "",err}
+	return "Explorer launch requested; rendering is manual",nil
+}
+
+// 既定は通信なし。明示指定時のみ公開画像の実取得を試験する。
+func (s *suite) thumbnails()(string,error){
+	if _,err:=os.Stat(filepath.Join(s.library,"favorites"));os.IsNotExist(err){return "",errSkip}else if err!=nil{return "",err}
+	type counts struct{Classified,Existing,Eligible,SkippedNonPublic,UnsupportedURL,Requests,Downloaded,NotFound,Deferred,RepairedIcons int;Stopped string}
+	b,err:=s.command("14-preview",s.library,"fetch-thumbnails")
+	if err!=nil{return "",err}
+	var r counts
+	if err:=json.Unmarshal(b,&r);err!=nil{return "",err}
+	state,err:=favorites.Scan(s.library)
+	if err!=nil{return "",err}
+	if r.Classified!=len(state.Entries)||r.Classified!=r.Existing+r.Eligible+r.SkippedNonPublic+r.UnsupportedURL||r.Requests!=0||r.Downloaded!=0||r.Deferred!=r.Eligible||r.Stopped!=""{return "",fmt.Errorf("thumbnail preview mismatch")}
+	detail:=fmt.Sprintf("classified=%d existing=%d eligible=%d nonpublic_or_unknown=%d unsupported=%d",r.Classified,r.Existing,r.Eligible,r.SkippedNonPublic,r.UnsupportedURL)
+	if !s.fetchImages{return detail+"; offline preview only (use --apply for network test)",nil}
+	b,err=s.command("14-apply",s.library,"fetch-thumbnails","--apply","--limit",fmt.Sprint(s.imageLimit))
+	var applied counts
+	if parseErr:=json.Unmarshal(b,&applied);parseErr!=nil{if err!=nil{return detail,err};return detail,parseErr}
+	detail+=fmt.Sprintf("; requests=%d downloaded=%d not_found=%d deferred=%d repaired=%d",applied.Requests,applied.Downloaded,applied.NotFound,applied.Deferred,applied.RepairedIcons)
+	if err!=nil{return detail+"; "+applied.Stopped,err}
+	if applied.Requests>s.imageLimit||applied.Requests!=applied.Downloaded+applied.NotFound||applied.Deferred!=applied.Eligible-applied.Requests||applied.Stopped!=""{return detail,fmt.Errorf("thumbnail apply mismatch")}
+	return detail,nil
 }
