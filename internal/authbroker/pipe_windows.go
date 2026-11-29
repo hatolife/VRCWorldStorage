@@ -1,0 +1,56 @@
+package authbroker
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"time"
+
+	"github.com/Microsoft/go-winio"
+	"golang.org/x/sys/windows"
+)
+
+// ビルド名や作業ルートに依存しない。同一 Windows ユーザーの SID で分離する。
+func endpoint()(string,string,error){
+	u,err:=windows.GetCurrentProcessToken().GetTokenUser()
+	if err!=nil{return "","",err}
+	sid:=u.User.Sid.String()
+	return "\\\\.\\pipe\\VRCWorldStorage.Auth."+sid,"D:P(A;;GA;;;"+sid+")",nil
+}
+func Listen()(net.Listener,error){
+	path,acl,err:=endpoint()
+	if err!=nil{return nil,err}
+	return winio.ListenPipe(path,&winio.PipeConfig{SecurityDescriptor:acl})
+}
+func dial(ctx context.Context)(net.Conn,error){
+	path,_,err:=endpoint()
+	if err!=nil{return nil,err}
+	return winio.DialPipeContext(ctx,path)
+}
+
+// 起動中のサービスを優先する。通信版不一致や接続後の異常で別プロセスを起動しない。
+func ConnectOrStart(ctx context.Context)(*Client,error){
+	short,cancel:=context.WithTimeout(ctx,2*time.Second)
+	c,err:=dial(short)
+	cancel()
+	if err==nil{return NewClient(ctx,c,"")}
+	exe,err:=os.Executable()
+	if err!=nil{return nil,err}
+	cmd:=exec.Command(filepath.Join(filepath.Dir(exe),"vrcws-auth.exe"),"serve")
+	cmd.SysProcAttr=&syscall.SysProcAttr{CreationFlags:0x00000010}
+	if err:=cmd.Start();err!=nil{return nil,fmt.Errorf("認証プロセスを起動できませんでした: %w",err)}
+	go cmd.Wait()
+	ready,cancel:=context.WithTimeout(ctx,15*time.Second)
+	defer cancel()
+	for{
+		try,stop:=context.WithTimeout(ready,time.Second)
+		c,err:=dial(try)
+		stop()
+		if err==nil{return NewClient(ctx,c,"")}
+		select{case <-ready.Done():return nil,fmt.Errorf("認証プロセスに接続できませんでした。");case <-time.After(200*time.Millisecond):}
+	}
+}
