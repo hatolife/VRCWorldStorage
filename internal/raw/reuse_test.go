@@ -38,6 +38,21 @@ func TestReuse(t *testing.T){
 	ctx,cancel:=context.WithCancel(context.Background())
 	cancel()
 	if _,err:=Reuse(ctx,current,"","","vrcx",accept,report);err==nil{t.Fatal("accepted cancelled reuse")}
+	dir:=filepath.Join(current,"data","raw","vrcx")
+	if err:=os.MkdirAll(dir,0700);err!=nil{t.Fatal(err)}
+	lock:=filepath.Join(dir,".reuse.lock")
+	if err:=os.WriteFile(lock,[]byte("interrupted"),0600);err!=nil{t.Fatal(err)}
+	if _,err:=Reuse(context.Background(),current,"","","vrcx",accept,report);err==nil{t.Fatal("accepted stale lock")}
+	if err:=os.Remove(lock);err!=nil{t.Fatal(err)}
+	stage:=filepath.Join(dir,".staging-interrupted")
+	if err:=os.Mkdir(stage,0700);err!=nil{t.Fatal(err)}
+	// コピー確定の直前に中断する。
+	ctx2,cancel2:=context.WithCancel(context.Background())
+	defer cancel2()
+	cancelAccept:=func(Manifest,map[string][]byte)error{cancel2();return nil}
+	if _,err:=Reuse(ctx2,current,"","","vrcx",cancelAccept,report);err==nil{t.Fatal("accepted interrupted copy")}
+	if _,err:=os.Stat(filepath.Join(dir,m.SnapshotID));!os.IsNotExist(err){t.Fatal("published interrupted copy")}
+	if _,err:=os.Stat(lock);!os.IsNotExist(err){t.Fatal("lock not released")}
 	r,err:=Reuse(context.Background(),current,"","","vrcx",accept,report)
 	if err!=nil||!r.Reused||r.From!=from{t.Fatalf("%+v %v",r,err)}
 	if _,err:=Verify(from);err!=nil{t.Fatal("source changed",err)}

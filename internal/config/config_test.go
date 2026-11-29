@@ -36,3 +36,34 @@ func TestImportPaths(t *testing.T) {
 	s,err:=Load(root)
 	if err!=nil||s.Config.Import.VRCXPath!=c.Import.VRCXPath{t.Fatalf("%+v %v",s,err)}
 }
+
+func TestConcurrentSaveAndStaleLock(t *testing.T) {
+	root:=t.TempDir()
+	if err:=Save(root,Default(),"missing");err!=nil{t.Fatal(err)}
+	s,err:=Load(root)
+	if err!=nil{t.Fatal(err)}
+	start:=make(chan struct{})
+	results:=make(chan error,2)
+	for _,level:=range []string{"debug","warn"}{
+		go func(level string){
+			c:=s.Config
+			c.Log.ConsoleLevel=level
+			<-start
+			results<-Save(root,c,s.Revision)
+		}(level)
+	}
+	close(start)
+	a,b:=<-results,<-results
+	if (a==nil)==(b==nil){t.Fatalf("expected one save: %v / %v",a,b)}
+	before,err:=os.ReadFile(Path(root))
+	if err!=nil{t.Fatal(err)}
+	s,err=Load(root)
+	if err!=nil{t.Fatal(err)}
+	lock:=Path(root)+".lock"
+	if err:=os.WriteFile(lock,[]byte("interrupted"),0600);err!=nil{t.Fatal(err)}
+	if err:=Save(root,Default(),s.Revision);err==nil{t.Fatal("accepted stale lock")}
+	after,err:=os.ReadFile(Path(root))
+	if err!=nil||string(before)!=string(after){t.Fatal("changed existing configuration")}
+	if err:=os.Remove(lock);err!=nil{t.Fatal(err)}
+	if err:=Save(root,Default(),s.Revision);err!=nil{t.Fatal(err)}
+}
