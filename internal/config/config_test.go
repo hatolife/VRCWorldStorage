@@ -1,7 +1,9 @@
 package config
 
 import (
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -66,4 +68,29 @@ func TestConcurrentSaveAndStaleLock(t *testing.T) {
 	if err!=nil||string(before)!=string(after){t.Fatal("changed existing configuration")}
 	if err:=os.Remove(lock);err!=nil{t.Fatal(err)}
 	if err:=Save(root,Default(),s.Revision);err!=nil{t.Fatal(err)}
+}
+
+func TestDefaultDatabasePaths(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("APPDATA", base)
+	t.Setenv("XDG_CONFIG_HOME", base)
+	want := Import{filepath.Join(base, "VRCX", "VRCX.sqlite3"), filepath.Join(base, "VRCX-0", "VRCX-0.sqlite3")}
+	if got := Default().Import; got != want { t.Fatalf("defaults: %+v", got) }
+	root := t.TempDir()
+	s, err := Load(root)
+	if err != nil || s.Config.Import != want { t.Fatalf("missing config: %+v %v", s, err) }
+	s.Config.Import = Import{}
+	if err := Save(root, s.Config, s.Revision); err != nil { t.Fatal(err) }
+	s, err = Load(root)
+	if err != nil || s.Config.Import != want { t.Fatalf("saved defaults: %+v %v", s, err) }
+	b, err := os.ReadFile(Path(root))
+	if err != nil { t.Fatal(err) }
+	var stored Config
+	if err := json.Unmarshal(b, &stored); err != nil || stored.Import != want { t.Fatalf("stored paths: %+v %v", stored, err) }
+	c, err := Decode([]byte(`{"schemaVersion":1,"import":{"vrcxPath":"","vrcx0Path":""}}`))
+	if err != nil || c.Import != want { t.Fatalf("blank paths: %+v %v", c, err) }
+	c.Import.VRCX0Path = filepath.Join(base, "custom", "custom.sqlite3")
+	if err := Save(root, c, s.Revision); err != nil { t.Fatal(err) }
+	s, err = Load(root)
+	if err != nil || s.Config.Import != c.Import { t.Fatalf("explicit path: %+v %v", s, err) }
 }

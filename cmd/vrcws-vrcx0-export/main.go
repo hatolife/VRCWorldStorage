@@ -27,7 +27,7 @@ func run()(code int){
 	db:=flags.String("db","","VRCX-0 SQLite database (or configured path)")
 	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0 { return 2 }
 	if *db=="" { *db=c.Import.VRCX0Path }
-	if *db=="" { fmt.Fprintln(os.Stderr,"specify --db with the VRCX-0.sqlite3 path");return 2 }
+	if *db=="" { fmt.Fprintln(os.Stderr,"default VRCX-0 database path unavailable; specify --db");return 2 }
 	l,err:=c.Logger("vrcws-vrcx0-export",os.Stderr)
 	if err!=nil { fmt.Fprintln(os.Stderr,"WARN:",err) }
 	if l==nil { return 1 }

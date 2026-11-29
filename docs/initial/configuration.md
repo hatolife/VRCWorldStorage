@@ -31,8 +31,8 @@
 | archive.refreshAfter | 将来候補。更新チェック間隔は未決定。初期の通常取得は未取得分を優先し、既存情報の更新は明示的に行う案 |
 | favorites.largeChangeWarning | 初期から警告機能は必要。閾値の設定項目化は将来候補。構造エラーの検証は無効化しない |
 | sync.allowRemoteWrite | false。開発用の追加安全装置候補。true でも明示的適用コマンドが必須。通常の対話確認は初期不要 |
-| import.vrcxPath | 空なら自動検出候補 |
-| import.vrcx0Path | 空なら自動検出候補 |
+| import.vrcxPath | `%APPDATA%\VRCX\VRCX.sqlite3` の絶対パス |
+| import.vrcx0Path | `%APPDATA%\VRCX-0\VRCX-0.sqlite3` の絶対パス |
 | api.timeout | 30s（暫定） |
 | api.requestInterval | API 検証後。制限は無効化不可 |
 | log.consoleLevel | info。stderr の表示レベル |
@@ -50,7 +50,7 @@
 
 ## 設定ファイルの例
 
-現行実装の設定は schemaVersion、log、import（vrcxPath / vrcx0Path）のみ。DB パスは空または絶対パスとし、明示 CLI が優先する。VRCX は未指定なら標準配置、VRCX-0 は未指定なら停止する。以下は将来項目を含む設計例であり、そのまま現行設定として読み込まない。現行設定は config init で生成する。
+現行実装の設定は schemaVersion、log、import（vrcxPath / vrcx0Path）のみ。DB パスは空または絶対パスとし、明示 CLI が優先する。両方とも初期値・空欄時は現在のユーザーの標準配置を使用する。標準配置を解決できない場合や DB が存在しない場合は取得時にエラーを表示する。独自の DB 配置は明示指定する。以下は将来項目を含む設計例であり、そのまま現行設定として読み込まない。現行設定は config init で生成する。
 
 ```json
 {

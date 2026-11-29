@@ -21,13 +21,13 @@ import (
 var page = template.Must(template.New("config").Parse(`<!doctype html>
 <html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>VRCWorldStorage 設定</title><style>body{font:16px system-ui;max-width:750px;margin:32px auto;padding:0 16px}label{display:block;margin:12px 0}textarea{width:100%;font:14px monospace;min-height:240px}button{padding:8px 14px;margin:4px}</style>
-<h1>VRCWorldStorage 設定</h1><p>作業ルート: {{.Root}}</p><p>ログレベルの既定値は info / trace、ファイルログは有効です。取得元 DB のパスを空欄にすると、VRCX は標準配置を使用し、VRCX-0 は明示指定を要求します。</p>
+<h1>VRCWorldStorage 設定</h1><p>作業ルート: {{.Root}}</p><p>ログレベルの既定値は info / trace、ファイルログは有効です。取得元 DB の初期値は現在のユーザーの標準配置です。空欄で保存すると標準配置に戻ります。DB の場所を変更している場合は実際の絶対パスを指定してください。</p>
 <form method="post" action="save"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="revision" value="{{.Revision}}">
 <label>コンソールログ <select name="consoleLevel">{{range .Levels}}<option value="{{.}}" {{if eq . $.ConsoleLevel}}selected{{end}}>{{.}}</option>{{end}}</select></label>
 <label>ファイルログ <select name="fileLevel">{{range .Levels}}<option value="{{.}}" {{if eq . $.FileLevel}}selected{{end}}>{{.}}</option>{{end}}</select></label>
-<label><input type="checkbox" name="fileEnabled" value="true" {{if .FileEnabled}}checked{{end}}> ファイルログを有効にする</label><label>VRCX DB の絶対パス <input type="text" name="vrcxPath" value="{{.VRCXPath}}" size="60"></label>
-<label>VRCX-0 DB の絶対パス <input type="text" name="vrcx0Path" value="{{.VRCX0Path}}" size="60"></label><button>保存</button></form>
-<details><summary>保存済み設定 JSON</summary><pre>{{.JSON}}</pre></details>
+<label><input type="checkbox" name="fileEnabled" value="true" {{if .FileEnabled}}checked{{end}}> ファイルログを有効にする</label><label>VRCX DB の絶対パス <input type="text" name="vrcxPath" value="{{.VRCXPath}}" size="80"><small> 標準: %APPDATA%\VRCX\VRCX.sqlite3</small></label>
+<label>VRCX-0 DB の絶対パス <input type="text" name="vrcx0Path" value="{{.VRCX0Path}}" size="80"><small> 標準: %APPDATA%\VRCX-0\VRCX-0.sqlite3</small></label><button>保存</button></form>
+<details><summary>現在の設定 JSON</summary><pre>{{.JSON}}</pre></details>
 <form method="post" action="reset"><input type="hidden" name="token" value="{{.Token}}"><input type="hidden" name="revision" value="{{.Revision}}"><button>既定値に戻して保存</button></form>
 <p><a href="./">再読み込み</a></p><form method="post" action="stop"><input type="hidden" name="token" value="{{.Token}}"><button>終了</button></form></html>`))
 

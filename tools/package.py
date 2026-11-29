@@ -135,6 +135,9 @@ def main():
 				z.extractall(root)
 			env = {k: v for k, v in os.environ.items() if not k.startswith("VRCWS_")}
 			env["VRCWS_NO_PAUSE"] = "1"
+			# 実ユーザーの DB に触れない隔離された標準配置を使用する。
+			appdata = Path(tmp) / "模擬 AppData"
+			env["APPDATA"] = str(appdata)
 			for name in ("01 - doctor.bat", "02 - config-init.bat"):
 				result = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / name)], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120, check=True)
 				assert "ERRORLEVEL=0" in result.stderr.splitlines()
@@ -150,6 +153,8 @@ def main():
 				assert failed.returncode == 2, failed.stderr
 				assert b"ERRORLEVEL=2" in failed.stderr.splitlines()
 				assert not failed.stdout
+			config = json.loads((root / "data" / "config.json").read_text(encoding="utf-8"))
+			assert config["import"] == {"vrcxPath": str(appdata / "VRCX" / "VRCX.sqlite3"), "vrcx0Path": str(appdata / "VRCX-0" / "VRCX-0.sqlite3")}
 			print("Extracted ZIP BAT smoke test passed")
 			# 実際の配布 EXE を使用し、合成 DB から分類復元まで試験する。
 			exe = root / "_app" / "vrcws.exe"
@@ -168,14 +173,23 @@ def main():
 				conn.execute("INSERT INTO favorite_world VALUES(1,NULL,?,?,0)", (id1, "景観"))
 				conn.execute("INSERT INTO cache_world(id,name) VALUES(?,?)", (id1, "星空"))
 			before = db.read_bytes()
-			snapshot = run("vrcx-export", "--db", str(db))["path"]
+			# 両方の BAT が引数なしで標準配置から読み取れることを確認する。
+			for folder, filename in (("VRCX", "VRCX.sqlite3"), ("VRCX-0", "VRCX-0.sqlite3")):
+				dest = appdata / folder / filename
+				dest.parent.mkdir(parents=True)
+				shutil.copy2(db, dest)
+			def export_bat(name):
+				p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / name)], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120, check=True)
+				assert "ERRORLEVEL=0" in p.stderr.splitlines()
+				return json.loads(p.stdout)["path"]
+			snapshot = export_bat("04 - vrcx-export.bat")
 			run("raw", "verify", snapshot)
 			assert run("archive-import", snapshot)["created"] == 1
 			plan = run("favorites", "import-plan", snapshot)
 			run("favorites", "import-apply", snapshot, plan["digest"])
 			assert len(run("favorites", "scan")["entries"]) == 1
 			# 別取得元との重複は計画段階で検出する。
-			snapshot0 = run("vrcx0-export", "--db", str(db))["path"]
+			snapshot0 = export_bat("05 - vrcx0-export.bat")
 			run("raw", "verify", snapshot0)
 			run("archive-import", snapshot0)
 			assert run("favorites", "import-plan", snapshot0)["conflicts"]
@@ -202,6 +216,8 @@ def main():
 			run("favorites", "restore", "current", "--apply")
 			assert shortcut.is_file()
 			assert db.read_bytes() == before
+			assert (appdata / "VRCX" / "VRCX.sqlite3").read_bytes() == before
+			assert (appdata / "VRCX-0" / "VRCX-0.sqlite3").read_bytes() == before
 			# BAT から隔離された模擬通信・同期・故障復旧を実行する。
 			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "11 - mock.bat")], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120, check=True)
 			assert "ERRORLEVEL=0" in p.stderr.splitlines()

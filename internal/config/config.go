@@ -38,8 +38,26 @@ type Snapshot struct {
 	Revision string
 }
 
+// 現在のユーザーの設定ディレクトリから標準 DB パスを解決する。
+func defaultImport() Import {
+	base, err := os.UserConfigDir()
+	if err != nil || !filepath.IsAbs(base) { return Import{} }
+	return Import{
+		VRCXPath: filepath.Join(base, "VRCX", "VRCX.sqlite3"),
+		VRCX0Path: filepath.Join(base, "VRCX-0", "VRCX-0.sqlite3"),
+	}
+}
+
+// 空欄は標準配置を指定する。利用者が指定した絶対パスは変更しない。
+func (i Import) withDefaults() Import {
+	d := defaultImport()
+	if i.VRCXPath == "" { i.VRCXPath = d.VRCXPath }
+	if i.VRCX0Path == "" { i.VRCX0Path = d.VRCX0Path }
+	return i
+}
+
 func Default() Config {
-	return Config{SchemaVersion: 1, Log: Log{ConsoleLevel: "info", FileLevel: "trace", FileEnabled: true}}
+	return Config{SchemaVersion: 1, Log: Log{ConsoleLevel: "info", FileLevel: "trace", FileEnabled: true}, Import: defaultImport()}
 }
 
 func Path(root string) string { return filepath.Join(root, "data", "config.json") }
@@ -54,6 +72,7 @@ func Decode(data []byte) (Config, error) {
 	d.DisallowUnknownFields()
 	if err := d.Decode(&c); err != nil { return c, fmt.Errorf("invalid config fields") }
 	if err := d.Decode(new(any)); err != io.EOF { return c, fmt.Errorf("trailing config data") }
+	c.Import = c.Import.withDefaults()
 	return c, Validate(c)
 }
 
@@ -90,6 +109,7 @@ func Load(root string) (Snapshot, error) {
 
 // 同時実行する本ツールの保存を排他し、既存の編集内容を検査してから置換する。
 func Save(root string, c Config, expected string) error {
+	c.Import = c.Import.withDefaults()
 	if err := Validate(c); err != nil { return err }
 	path := Path(root)
 	dir := filepath.Dir(path)

@@ -9,7 +9,7 @@ BAT は終了時に `ERRORLEVEL=数字` を表示し、キー入力を待つ。�
 | 順 | 操作 | 期待結果 |
 | --- | --- | --- |
 | 1 | 01 - doctor.bat、02 - config-init.bat | 展開先の作業ルートとログが確認でき、data、favorites の二領域が生成される。 |
-| 2 | 03 - config-ui.bat の表示 URL をブラウザーで開き、DB パスを保存 | 設定が保存され、再起動で復元。ブラウザー終了後は CLI から停止する。 |
+| 2 | 03 - config-ui.bat の表示 URL をブラウザーで開き、DB パスを確認して保存 | 初期値に `%APPDATA%\VRCX\VRCX.sqlite3` と `%APPDATA%\VRCX-0\VRCX-0.sqlite3` の絶対パスが表示される。独自配置の場合は変更する。設定が保存され、再起動で復元。ブラウザー終了後は CLI から停止する。 |
 | 3 | 04 - vrcx-export.bat または 05 - vrcx0-export.bat | JSON に原本の path が表示される。元の DB は変更されない。 |
 | 4 | 原本フォルダを 07、08 の BAT に順にドロップ | 原本検証成功、data/worlds/<id>/world.json が生成。欠落キャッシュは明示される。 |
 | 5 | 10 - favorites.bat import-plan SNAPSHOT | digest、diff、conflicts を確認。conflicts があれば適用しない。 |

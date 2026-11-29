@@ -30,11 +30,7 @@ func run()(code int){
 	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0||(*db!=""&&*dataDir!="") { return 2 }
 	if *dataDir!="" { *db=filepath.Join(*dataDir,"VRCX.sqlite3") }
 	if *db=="" { *db=c.Import.VRCXPath }
-	if *db=="" {
-		base:=os.Getenv("APPDATA")
-		if base=="" { fmt.Fprintln(os.Stderr,"APPDATA unavailable; specify --db");return 2 }
-		*db=filepath.Join(base,"VRCX","VRCX.sqlite3")
-	}
+	if *db=="" { fmt.Fprintln(os.Stderr,"default VRCX database path unavailable; specify --db");return 2 }
 	l,err:=c.Logger("vrcws-vrcx-export",os.Stderr)
 	if err!=nil { fmt.Fprintln(os.Stderr,"WARN:",err) }
 	if l==nil { return 1 }

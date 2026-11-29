@@ -1,6 +1,7 @@
 package configui
 
 import (
+	"html"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
@@ -11,6 +12,9 @@ import (
 )
 
 func TestUI(t *testing.T) {
+	base := t.TempDir()
+	t.Setenv("APPDATA", base)
+	t.Setenv("XDG_CONFIG_HOME", base)
 	u := &UI{Root:t.TempDir(),Token:"test-token",Host:"127.0.0.1:1234"}
 	post := func(origin, revision string) int {
 		form := url.Values{"token":{u.Token},"revision":{revision},"consoleLevel":{"debug"},"fileLevel":{"trace"},"fileEnabled":{"true"},"vrcxPath":{filepath.Join(u.Root,"VRCX.sqlite3")}}
@@ -25,6 +29,9 @@ func TestUI(t *testing.T) {
 	w := httptest.NewRecorder()
 	u.ServeHTTP(w,get)
 	if w.Code!=200||!strings.Contains(w.Body.String(),`name="consoleLevel"`) { t.Fatal(w.Code) }
+	for _, path := range []string{filepath.Join(base, "VRCX", "VRCX.sqlite3"), filepath.Join(base, "VRCX-0", "VRCX-0.sqlite3")} {
+		if !strings.Contains(w.Body.String(), `value="`+html.EscapeString(path)+`"`) { t.Fatalf("missing default path: %s", path) }
+	}
 	if got := post("http://example.com","missing"); got != 403 { t.Fatal(got) }
 	if got := post("http://"+u.Host,"missing"); got != 303 { t.Fatal(got) }
 	if got := post("http://"+u.Host,"missing"); got != 409 { t.Fatal(got) }
