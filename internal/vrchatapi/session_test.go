@@ -26,9 +26,9 @@ func TestSessionReadFavorites(t *testing.T){
 			if u,p,ok:=r.BasicAuth();ok{
 				if u!="synthetic%2Buser"||p!="synthetic%3Apass"{t.Fatal("wrong basic encoding")}
 				h.Add("Set-Cookie","auth=synthetic; Path=/; Secure")
-				body="{\"requiresTwoFactorAuth\":[\"emailOtp\"]}"
+				body="{\"requiresTwoFactorAuth\":[\"otp\",\"totp\"]}"
 			}else if authenticated{body=fmt.Sprintf("{\"id\":%q}",account)}else{status=401}
-		case "/api/1/auth/twofactorauth/emailotp/verify":
+		case "/api/1/auth/twofactorauth/totp/verify":
 			if r.Method!="POST"||r.Header.Get("Cookie")!="auth=synthetic"||r.Header.Get("Authorization")!=""{t.Fatal("missing session")}
 			b,_:=io.ReadAll(r.Body)
 			if string(b)!="{\"code\":\"123456\"}"{t.Fatal("wrong synthetic code")}
@@ -54,7 +54,14 @@ func TestSessionReadFavorites(t *testing.T){
 	ctx:=context.Background()
 	if err:=s.Check(ctx);err!=nil||s.State()!=AuthRequired{t.Fatal(s.State(),err)}
 	if err:=s.Login(ctx,"synthetic+user","synthetic:pass");err!=nil||s.State()!=AuthTwoFactor{t.Fatal(s.State(),err)}
-	if err:=s.Verify(ctx,"emailOtp","123456");err!=nil||s.State()!=AuthAuthenticated{t.Fatal(s.State(),err)}
+	before:=calls
+	for _,method:=range []string{"otp","emailOtp"}{
+		if err:=s.Verify(ctx,method,"123456");err==nil||calls!=before{t.Fatal("unsupported method sent a request")}
+	}
+	for _,code:=range []string{"","12345","1234567","abcdef","１２３４５６"}{
+		if err:=s.Verify(ctx,"totp",code);err==nil||calls!=before{t.Fatal("invalid TOTP sent a request")}
+	}
+	if err:=s.Verify(ctx,"totp","123456");err!=nil||s.State()!=AuthAuthenticated{t.Fatal(s.State(),err)}
 	snap,err:=s.CaptureFavorites(ctx)
 	if err!=nil||!snap.State.Complete||len(snap.State.Favorites)!=1||snap.State.Favorites[0].World!=world||len(snap.Worlds)!=1||snap.Worlds[world].Name==nil||*snap.Worlds[world].Name!="Synthetic World"{t.Fatal(snap,err)}
 	path,err:=SaveSnapshot(t.TempDir(),"test",snap)

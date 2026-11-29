@@ -88,13 +88,11 @@ func login(ctx context.Context,in *bufio.Reader,s *vrchatapi.Session)(bool,error
 	user,password="",""
 	if err!=nil{return false,err}
 	if s.State()==vrchatapi.AuthTwoFactor{
-		fmt.Fprintln(os.Stderr,"二段階認証が必要です。コードの入力内容は表示されません。")
-		method,err:=chooseMethod(in,os.Stderr,s.Methods())
+		fmt.Fprintln(os.Stderr,"二段階認証が必要です。認証アプリの6桁のコードを使用します。")
+		code,err:=readTOTP(func()(string,error){return secret(in,"TOTPコード（入力非表示・空欄で中止）: ")},os.Stderr)
 		if err!=nil{return false,err}
-		if method==""{return true,nil}
-		code,err:=secret(in,methodLabel(method)+"のコードを入力してください: ")
-		if err!=nil{return false,err}
-		err=s.Verify(ctx,method,code)
+		if code==""{return true,nil}
+		err=s.Verify(ctx,"totp",code)
 		code=""
 		if err!=nil{return false,err}
 	}

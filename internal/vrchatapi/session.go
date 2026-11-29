@@ -92,17 +92,24 @@ func(s *Session) current(ctx context.Context,user,password string)error{
 	return nil
 }
 
-// 二段階認証は提示された方法だけを使用し、その後に現在利用者を再確認する。
+// TOTP は先頭のゼロを含めた6桁の半角数字だけを許可する。
+func ValidTOTP(code string)bool{
+	if len(code)!=6{return false}
+	for i:=0;i<len(code);i++{if code[i]<'0'||code[i]>'9'{return false}}
+	return true
+}
+
+// TOTP のみ送信し、成功後に現在利用者を再確認する。
 func(s *Session) Verify(ctx context.Context,method,code string)error{
-	if s.flow.State!=AuthTwoFactor||code==""{return fmt.Errorf("二段階認証の入力を受け付けられない状態です。")}
+	if s.flow.State!=AuthTwoFactor{return fmt.Errorf("二段階認証の入力を受け付けられない状態です。")}
+	if method!="totp"{return fmt.Errorf("二段階認証は TOTP のみ対応しています。")}
+	if !ValidTOTP(code){return fmt.Errorf("TOTP コードは6桁の半角数字で入力してください。")}
 	allowed:=false
-	for _,m:=range s.flow.Methods{if m==method{allowed=true;break}}
-	if !allowed{return fmt.Errorf("提示されていない認証方式です。")}
-	path:=""
-	switch method{case "totp":path="totp";case "emailOtp":path="emailotp";case "otp":path="otp";default:return fmt.Errorf("対応していない認証方式です。")}
+	for _,m:=range s.flow.Methods{if m=="totp"{allowed=true;break}}
+	if !allowed{return fmt.Errorf("TOTP 認証が提示されていません。")}
 	b,err:=json.Marshal(map[string]string{"code":code})
 	if err!=nil{return fmt.Errorf("認証コードをエンコードできませんでした。")}
-	status,response,err:=s.request(ctx,http.MethodPost,"/auth/twofactorauth/"+path+"/verify",b,"","")
+	status,response,err:=s.request(ctx,http.MethodPost,"/auth/twofactorauth/totp/verify",b,"","")
 	if err!=nil{return err}
 	// 429 は request 内で状態更新済み。
 	if status==429{return HTTPError{status}}

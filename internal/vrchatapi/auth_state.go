@@ -39,12 +39,9 @@ func (f *AuthFlow) ObserveCurrentUser(status int,body []byte) error {
 	if len(body)>2<<20||json.Unmarshal(body,&response)!=nil{return fmt.Errorf("認証応答が不正です。")}
 	if len(response.Requires)>0{
 		for _,method:=range response.Requires{
-			if method!="totp"&&method!="emailOtp"&&method!="otp"{continue}
-			found:=false
-			for _,known:=range f.Methods{if known==method{found=true;break}}
-			if !found{f.Methods=append(f.Methods,method)}
+			if method=="totp"{f.Methods=[]string{"totp"};break}
 		}
-		if len(f.Methods)==0{return fmt.Errorf("対応していない二段階認証方式です。")}
+		if len(f.Methods)==0{return fmt.Errorf("TOTP 認証が利用できません。認証アプリを設定してください。")}
 		f.State=AuthTwoFactor
 		return nil
 	}
@@ -58,7 +55,7 @@ func (f *AuthFlow) ObserveVerification(method string,status int,body []byte) err
 	if f.State!=AuthTwoFactor{return fmt.Errorf("二段階認証を要求されていません。")}
 	allowed:=false
 	for _,v:=range f.Methods{if v==method{allowed=true;break}}
-	if !allowed{return fmt.Errorf("提示されていない認証方式です。")}
+	if method!="totp"||!allowed{return fmt.Errorf("二段階認証は TOTP のみ対応しています。")}
 	if status!=http.StatusOK{
 		f.Methods=nil
 		if err:=f.observeStatus(status);err!=nil{return err}
