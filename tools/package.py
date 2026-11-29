@@ -12,6 +12,15 @@ import tempfile
 import zipfile
 
 
+BAT_HEADER = "@echo off\nsetlocal EnableExtensions DisableDelayedExpansion\nset \"ERRORLEVEL=\"\n"
+BAT_FOOTER = 'set "VRCWS_EXIT_CODE=%ERRORLEVEL%"\n>&2 echo ERRORLEVEL=%VRCWS_EXIT_CODE%\nif not "%VRCWS_NO_PAUSE%"=="1" pause >&2\nexit /b %VRCWS_EXIT_CODE%\n'
+
+
+def write_bat(path, body):
+	# 終了コードを保存し、JSON 標準出力を汚さずに表示する。
+	path.write_bytes((BAT_HEADER + body + "\n" + BAT_FOOTER).replace("\n", "\r\n").encode("ascii"))
+
+
 def json_stream(content):
 	decoder = json.JSONDecoder()
 	while content.strip():
@@ -95,13 +104,10 @@ def main():
 		shutil.copytree(repo / "docs", app / "docs")
 		(app / "build-info.json").write_text(json.dumps({"version": version, "timestamp": stamp.isoformat(), "commit": sha, "os": "windows", "arch": "amd64", "identifier": identifier}, indent="\t") + "\n", encoding="utf-8")
 		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility.\nRun 01 - doctor.bat to inspect the environment. Run 02 - config-init.bat to create settings. Run 03 - config-ui.bat and open the printed URL.\nSee CHECK.md for the real-machine checklist and USAGE.md for commands.\n", encoding="utf-8")
-		(root / "01 - doctor.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." doctor\r\nexit /b %errorlevel%\r\n')
-		(root / "02 - config-init.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." config init\r\nexit /b %errorlevel%\r\n')
-		(root / "03 - config-ui.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." config ui\r\nexit /b %errorlevel%\r\n')
-		for number, command, arguments in ((4, "vrcx-export", "%*"), (6, "raw-reuse", "%*"), (7, "raw", "verify %*"), (8, "archive-import", "%*"), (9, "image", "%*"), (10, "favorites", "%*"), (11, "mock", "demo")):
-			bat = f'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." {command} {arguments}\r\nexit /b %errorlevel%\r\n'
-			(root / f"{number:02} - {command}.bat").write_bytes(bat.encode("ascii"))
-		(root / "05 - vrcx0-export.bat").write_bytes(b'@echo off\r\nif "%~1"=="" (\r\n  "%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export\r\n) else (\r\n  "%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export --db "%~1"\r\n)\r\nexit /b %errorlevel%\r\n')
+		for number, command, arguments in ((1, "doctor", ""), (2, "config-init", ""), (3, "config-ui", ""), (4, "vrcx-export", "%*"), (6, "raw-reuse", "%*"), (7, "raw", "verify %*"), (8, "archive-import", "%*"), (9, "image", "%*"), (10, "favorites", "%*"), (11, "mock", "demo")):
+			invocation = {"config-init": "config init", "config-ui": "config ui"}.get(command, command)
+			write_bat(root / f"{number:02} - {command}.bat", f'"%~dp0_app\\vrcws.exe" --root "%~dp0." {invocation} {arguments}'.rstrip())
+		write_bat(root / "05 - vrcx0-export.bat", 'if "%~1"=="" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export --db "%~1"\n)')
 		(root / "USAGE.md").write_text((repo / "docs" / "initial" / "operations.md").read_text(encoding="utf-8").replace("(real-machine-check.md)", "(CHECK.md)"), encoding="utf-8")
 		(root / "CHECK.md").write_text((repo / "docs" / "initial" / "real-machine-check.md").read_text(encoding="utf-8").replace("(operations.md)", "(USAGE.md)"), encoding="utf-8")
 		with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as z:
@@ -113,6 +119,12 @@ def main():
 		for expected in ("_app/THIRD-PARTY-NOTICES.txt", "_app/licenses/Go/LICENSE", "_app/vrcws-vrcx0-export.exe", "USAGE.md", "CHECK.md", "08 - archive-import.bat", "09 - image.bat", "10 - favorites.bat", "11 - mock.bat", "_app/vrcws-image.exe", "_app/vrcws-favorites.exe", "_app/vrcws-mock.exe"):
 			if expected not in names:
 				raise RuntimeError(f"Missing package entry: {expected}")
+		bats = [name for name in names if name.endswith(".bat")]
+		assert len(bats) == 11
+		for name in bats:
+			content = z.read(name)
+			assert content.startswith(BAT_HEADER.replace("\n", "\r\n").encode("ascii"))
+			assert content.endswith(BAT_FOOTER.replace("\n", "\r\n").encode("ascii"))
 		if z.testzip() is not None:
 			raise RuntimeError("Corrupt package")
 	if os.name == "nt":
@@ -122,12 +134,22 @@ def main():
 			with zipfile.ZipFile(target) as z:
 				z.extractall(root)
 			env = {k: v for k, v in os.environ.items() if not k.startswith("VRCWS_")}
+			env["VRCWS_NO_PAUSE"] = "1"
 			for name in ("01 - doctor.bat", "02 - config-init.bat"):
-				result = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / name)], cwd=tmp, env=env, capture_output=True, encoding="utf-8", check=True)
+				result = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / name)], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120, check=True)
+				assert "ERRORLEVEL=0" in result.stderr.splitlines()
 				if name.startswith("01") and Path(json.loads(result.stdout)["root"]).resolve() != root.resolve():
 					raise RuntimeError("Incorrect BAT working root")
 			if not (root / "data" / "config.json").is_file():
 				raise RuntimeError("BAT did not initialize configuration")
+			# 引数不足で終了コード 2 となる BAT と通常の pause 経路を検証する。
+			interactive_env = dict(env)
+			del interactive_env["VRCWS_NO_PAUSE"]
+			for test_env in (env, interactive_env):
+				failed = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "10 - favorites.bat")], cwd=tmp, env=test_env, input=b"\r\n", capture_output=True, timeout=30)
+				assert failed.returncode == 2, failed.stderr
+				assert b"ERRORLEVEL=2" in failed.stderr.splitlines()
+				assert not failed.stdout
 			print("Extracted ZIP BAT smoke test passed")
 			# 実際の配布 EXE を使用し、合成 DB から分類復元まで試験する。
 			exe = root / "_app" / "vrcws.exe"
@@ -182,6 +204,7 @@ def main():
 			assert db.read_bytes() == before
 			# BAT から隔離された模擬通信・同期・故障復旧を実行する。
 			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "11 - mock.bat")], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120, check=True)
+			assert "ERRORLEVEL=0" in p.stderr.splitlines()
 			result = json.loads(p.stdout)
 			assert result["Verified"] and result["Recovered"] and result["Worlds"] == 2 and result["Operations"] == 4
 			assert (Path(result["Root"]) / "data" / "sync" / "mock-journal.json").is_file()

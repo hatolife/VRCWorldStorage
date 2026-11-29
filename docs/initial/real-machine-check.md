@@ -4,6 +4,8 @@
 
 GitHub Releases の最新の成功済み開発 ZIP を新規フォルダへ展開する。旧版の管理データは移行しない。既存 VRCX/VRCX-0 の DB は読み取りのみ。作業用フォルダへのコピーを使ってもよい。実アカウントへの接続・書き込みは現在無効。
 
+BAT は終了時に `ERRORLEVEL=数字` を表示し、キー入力を待つ。通常は `ERRORLEVEL=0` が必要。ただし Doctor は `logAvailable: true`、`logPath` の実在、`root` と展開先の一致、`os: windows`、`arch: amd64`、`version: v0.0.1`、`build` と `_app/build-info.json` の identifier の一致も確認する。初回 config-init は `config created`、再実行は `existing config preserved` が正常。
+
 | 順 | 操作 | 期待結果 |
 | --- | --- | --- |
 | 1 | 01 - doctor.bat、02 - config-init.bat | 展開先の作業ルートとログが確認でき、data、favorites の二領域が生成される。 |
