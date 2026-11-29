@@ -1,33 +1,36 @@
 # 実装進捗
 
-## A01: DONE
+2026-11-29。製品版番号は v0.0.1 固定。旧形式の互換処理は追加しない。
 
-Go 1.23、ディスパッチャ、独立 doctor、共通 CLI とログ基盤。初回 CI（8f06ab57、[run 46205072454](https://github.com/hatolife/VRCWorldStorage/actions/runs/46205072454)）で Linux / Windows の Go 単体テスト・vet・Python PoC・プロセス結合試験が成功。
+| ID | 状態 | 実装・確認内容 |
+| --- | --- | --- |
+| A01 | DONE | 独立 EXE、ディスパッチャ、doctor、Go/Python/プロセス結合試験。 |
+| A02 | DONE（初期基盤） | Windows amd64 ZIP、JST/sha7、build-info、実装済み BAT、配布ライセンス収集。 |
+| A03 | IN PROGRESS | 設定の型・既定値・厳格読込、保存排他、リビジョン、作業領域初期化、再解析ポイント拒否、独立ログレベルと run-id。 |
+| A04 | DONE（自動試験範囲） | ループバック、Host/Origin/セッショントークン、POST、項目別フォーム、設定と既定値、JSON プレビュー、保存競合検出。 |
+| B01 | DONE（favorites JSON 範囲） | manifest v1、ハッシュ、サイズ、完全性、未知版と未知項目拒否、意味検証、ステージングと新規確定、競合・残留一時領域試験。 |
+| B02 | DONE（合成 DB 範囲） | Go 読み取り専用、WAL、欠落・重複・日本語パス、Python PoC と直接比較、カスタム DB パス設定。 |
+| B03 | DONE（合成 DB 範囲） | VRCX-0 v2.35.0 上流スキーマ調査、独立 CLI、登録順保持、合成 fixture。実機確認は F01。 |
+| B04 | IN PROGRESS | 旧ビルド降順探索、破損候補除外、現在の原本を優先、排他、中断時の残留領域を無視、既存原本不変。 |
+| C01 | DONE（自動試験範囲） | world.json v2、初回情報・項目ごとの取得元・欠落/空値区別・お気に入り経験・登録日時、古い原本の再取り込み、未知項目拒否、メモ非変更。 |
 
-## A02: DONE（初期基盤）
+## CI の確認記録
 
-同 CI の package / release 成功。開発 ZIP v0.0.1.20261129-091145.8f06ab5 を公開。製品機能追加に伴う梱包試験は継続する。
+- [46210488756](https://github.com/hatolife/VRCWorldStorage/actions/runs/46210488756): 開始時 dd4cb42、全ジョブ成功。
+- [46213379195](https://github.com/hatolife/VRCWorldStorage/actions/runs/46213379195) ～ [46213705193](https://github.com/hatolife/VRCWorldStorage/actions/runs/46213705193): 安全パス、VRCX-0、設定 UI、C01、Python 比較、梱包の段階的な CI 成功。最後の run は 2fb8c09 の第三者ライセンス同梱 ZIP を公開。
+- [46213974765](https://github.com/hatolife/VRCWorldStorage/actions/runs/46213974765): Windows/Linux 試験と梱包成功、release API が HTTP 403 で失敗。
+- [46214045780](https://github.com/hatolife/VRCWorldStorage/actions/runs/46214045780): 取得元設定・再利用排他・中断処理追加後の Windows/Linux 試験成功。
+- [46214110977](https://github.com/hatolife/VRCWorldStorage/actions/runs/46214110977): Linux 成功、Windows の go mod tidy -diff は CRLF/LF の差と判断。go.mod/go.sum の LF 固定を追加。
+- go.mod/go.sum は成功済み Windows CI の実出力から確定。以後 go mod tidy -diff、go mod verify を実行する。
 
-## A03: IN PROGRESS
+最新の確認状況は [Actions](https://github.com/hatolife/VRCWorldStorage/actions) を参照。最新修正・資料の CI が未終了の段階では全体完了としない。
 
-設定の型・既定値・厳格な読込、排他とリビジョン確認による保存、独立 config CLI（show / validate / init）、ログ設定への反映を追加。CI run 46205725155 で設定基盤の自動試験と配布成功を確認。外部エディターと置換間の競合を完全には排除できない。ロック残留時は自動解除しない。データルート初期化を追加。外部エディターとの競合、Windows の再解析ポイント、異常終了後のロック残留は追加検証が必要。
+## 残る検証・制約
 
-## A04: IN PROGRESS
+- A03/B04: 非協調プロセスが検査直後にパスを差し替える競合を完全には排除できない。強制終了でロックが残った場合は他のプロセスがないことを確認して手動解除する。物理電源断・実際の強制終了を伴う耐久試験は未実施。
+- F01（BLOCKED）: 利用者の実 VRCX/VRCX-0 DB、実機固有の配置やスキーマ差。合成試験は実データの代替確認であり同一ではない。VRCX-0 は DB パスを明示または保存設定する。空グループ・公式側の完全性は保証しない。
+- C02 以降: 画像実体・ICO・分類生成・公式同期は対象外。画像 URL の記録のみ。
+- 第三者ライセンス: 依存モジュールのライセンス・著作権等の原文を ZIP に同梱する処理と梱包試験は成功。各依存物のライセンス原文の個別確認は継続。
+- 再開点: 最新 CI の全ジョブ確認、A03/B04 の追加異常系検証。実機の検証は F01 にまとめる。
 
-ループバック限定の JSON 設定 UI、Host/Origin/セッショントークン、POST 保存・既定値復元・終了、競合検出の試験を追加。ブラウザー自動起動はせず URL を表示する。フォームによる項目別編集は未実装。CI 結果未確認。
-
-## B01: IN PROGRESS
-
-JSON 原本 manifest、SHA-256・件数・完全性検証、一時領域からの新規保存、既存原本の上書き拒否、独立 raw verify CLI を追加。現時点では favorites の JSON 原本のみ。取得元別の意味検証・画像原本・秘密情報の除外は取得器実装時に追加する。親ディレクトリの再解析ポイント対策、異常終了時の耐久性・競合検証も残る。CI 未確認。
-
-## 次の作業
-
-A03 の回帰試験、A04 の設定 UI、B01 の原本管理。実アカウント操作は行わない。
-
-## CI 修正
-
-run 46206769503 の Linux コンパイル失敗は設定 UI の template.Must 呼び出しの閉じ括弧不足。修正を追加。再試験は未確認。
-
-## B02: IN PROGRESS
-
-Go 製 VRCX 読み取り専用取得器、現行 JSON 原本、WAL・重複・欠落の合成試験を追加。純 Go modernc.org/sqlite v1.34.5 を採用。直接ネットワーク接続不可のため go.sum と依存ライセンスの確定は CI 側で検証が必要。実データ・Python 比較・カスタム DB 自動検出は未確認。
+操作方法は [operations.md](operations.md)、保存形式は [data-format.md](data-format.md)、VRCX-0 調査は [vrcx0-import.md](../research/vrcx0-import.md)。

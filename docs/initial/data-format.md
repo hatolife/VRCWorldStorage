@@ -58,6 +58,10 @@ data/raw/<source>/<snapshot-id>/ を暫定の保存単位とする。必要な�
 
 既存 Python PoC の JSON は取得元のテーブルを結合してまとめた抽出データであり、厳密な生 DB や API 応答そのものではない。初期の再利用可能な入力として扱い、製品実装では原本形式と正規化形式を区別する。詳細は [配布・データ配置](distribution.md)。
 
+### B01/B02/B03 の現行形式
+
+原本は UTF-8 JSON の manifest.json（schemaVersion: 1）と取得器の JSON で構成する。manifest は source（vrcx / vrcx0）、snapshotId、acquiredAt（RFC 3339）、scope（favorites）、complete（true）、files（name/size/sha256）を持つ。complete はローカル DB の対象取得処理の正常終了を示し、公式お気に入り全件の保証ではない。未知形式・不完全・ハッシュ不一致・余分なファイルは拒否する。取得日時は再利用しても維持する。
+
 ## 公式サイトのワールドページ原本（暫定案）
 
 適合する認証・取得方法の確立後、お気に入りに存在するワールド ID を列挙し、公式サイトの取得可能なページ内容を保存する。初期は解析・閲覧より取得・保存を優先する。保存先候補は data/raw/vrchat/pages/<world-id>/<snapshot-id>/ とし、HTML、必要な関連取得データ・画像、取得元 URL、日時、形式、完全性を記録する。ページの初期 HTML、描画済み DOM、関連する JSON 応答、画像は同一ではないため、実際に情報が保存されているかを検証し、保存内容の種類を manifest で明示する。初期 HTML だけでページ全体を復元できるとは仮定しない。必要な取得済み画像は実ファイルで保持する。
@@ -102,6 +106,18 @@ data/raw/<source>/<snapshot-id>/ を暫定の保存単位とする。必要な�
 対応プラットフォーム、作成・更新日時、初回取得、最終成功日時、取得状態も必要に応じて保持する。API 由来の動的統計や取得状態は、必要に応じて分離する。外部取得原本は data/raw/ に別途保持し、認証情報や不要な個人情報を混入させない。原本と正本のスキーマを区別する。
 
 取得成功時は正常情報を更新可能とする。403 / 404 は取得不可として記録するが非公開・削除の断定はしない。失敗時に既存データを空にしない。画像は URL だけでなく実ファイルを保存する。初回取得情報・画像は後日の更新によって失わない。初回の正常な情報と初回の正常な画像は取得時点が異なる場合があるため、それぞれの取得元・日時を保持する。初回情報は原本の整理後も利用できるよう正本側に保持し、初回画像の実体を最新画像の更新で置換しない。未取得の画像は URL のみの状態と区別する。メモは自動更新の対象外。全取得時点の複製や全所属履歴は不要だが、変更時のワールド情報の世代保存は優先度の高い拡張候補とする。
+
+### C01 の現行 world.json（schemaVersion: 2）
+
+現行の正本は上記の将来候補例とは異なり、id、everFavorite、firstSeen、lastSeen、first、latest、lastObservedGroups、lastObservedFavoritedAt、favoriteSource、latestFieldSources、lastKnownFavoritedAt、lastKnownFavoriteSource を使用する。first/latest は info と provenance を持つ。provenance は source、snapshotId、acquiredAt で構成する。
+
+- first は最初に取り込んだキャッシュあり情報を保持する。取得順と取り込み順は区別する。
+- firstSeen/lastSeen は取り込んだ原本の取得日時の最小/最大。最新取得より古い原本で最新情報を巻き戻さない。
+- latest は新しいキャッシュあり情報で更新する。NULL / 欠落は既存値を保持し、空文字や 0 は有効値として扱う。latestFieldSources は取得済み各項目の由来を保持する。
+- lastObservedGroups は最後に観測した所属の参考情報であり、現在の所属の正本ではない。lastKnownFavoritedAt は取得できなかった後続原本で消さない。
+- キャッシュなしでは first/latest を生成しない。everFavorite は保持し、原本に含まれない ID の正本を削除しない。
+- 未知項目・旧スキーマの正本は更新せずエラーとする。利用者のメモ・画像等は触らない。旧スキーマ互換処理は実装しない。
+- 取り込みは ID 単位で確定する。中断時に確定済みの正常なファイルは残し、再実行可能とする。全件一括トランザクションではない。
 
 ### 更新と初回取得情報（暫定案）
 

@@ -8,7 +8,7 @@
 | 02 - config-init.bat | 設定・作業領域の初期化 |
 | 03 - config-ui.bat | 表示されたループバック URL をブラウザーで開く |
 | 04 - vrcx-export.bat | VRCX 標準 DB 取得。引数に --db または --data-dir も指定可能 |
-| 05 - vrcx0-export.bat | VRCX-0.sqlite3 をドロップして読み取る |
+| 05 - vrcx0-export.bat | VRCX-0.sqlite3 をドロップ、または保存済み DB パスで読み取る |
 | 06 - raw-reuse.bat | 過去ビルド原本を再利用 |
 | 07 - raw.bat | 原本フォルダをドロップして検証 |
 | 08 - archive-import.bat | 原本フォルダをドロップしてワールド情報を保存 |
@@ -25,5 +25,7 @@ _app\vrcws.exe archive-import "data\raw\vrcx\<snapshot-id>"
 取得・再利用は原本フォルダのパスを stdout に JSON で返す。検証・取り込みにはそのパスを指定する。ファイルは data/worlds/<world-id>/world.json に保存する。お気に入りフォルダの編集・生成、画像保存、公式同期は未実装。
 
 診断は stderr と data/logs/<run-id>/ に保存する。設定でレベルを個別に変更可能。成功は 0、失敗は非 0。異常終了で .lock が残った場合は他の実行がないことを確認してから該当ロックを手動削除し、再実行する。.staging-* は原本候補にならない。保存済み原本・world.json は削除しない。Windows の新規確定は置換禁止の MoveFile を使用する。既存ファイルの置換では直前の再検証を行うが、非協調の外部編集との競合を完全には排除できない。作業中に外部ツールで同じファイルを変更しない。
+
+設定 UI の import.vrcxPath / import.vrcx0Path に DB の絶対パスを保存できる。CLI の明示指定を優先し、VRCX は未指定時に標準配置を使用する。VRCX-0 は明示指定または保存設定が必要。正本のスキーマは 2。以前のスキーマの正本を自動移行せず、新しい作業ルートに原本から再取り込みする。旧正本・個人メモを消去しない。
 
 VRCX/VRCX-0 はローカル DB 内の登録情報のみを取得する。空グループ・公式お気に入り全件・実機固有の配置は保証しない。個人データ・ログを公開リポジトリへ送信しない。
