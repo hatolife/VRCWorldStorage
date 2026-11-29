@@ -32,6 +32,15 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - name: Process integration test
         run: python tools/test_dispatcher.py
+      - name: Install browser test dependencies
+        if: runner.os == 'Linux'
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps firefox chromium
+      - name: Browser form regression test
+        if: runner.os == 'Linux'
+        timeout-minutes: 5
+        run: python tools/test_config_browser.py
 
   package:
     needs: test

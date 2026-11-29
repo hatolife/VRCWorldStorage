@@ -11,7 +11,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/url"
 	"time"
 
 	"github.com/hatolife/VRCWorldStorage/internal/config"
@@ -71,7 +70,8 @@ func Serve(ctx context.Context, root string, log *diagnostic.Logger, output io.W
 
 func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	// no-referrer は HTML フォームの POST で Origin を null にするため使用しない。
+	w.Header().Set("Referrer-Policy", "same-origin")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	if r.Host != u.Host { http.Error(w, "invalid host", 403); return }
@@ -86,8 +86,13 @@ func (u *UI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method != "POST" { http.NotFound(w,r); return }
-	origin, err := url.Parse(r.Header.Get("Origin"))
-	if err != nil || origin.Scheme != "http" || origin.Host != u.Host || origin.User != nil { http.Error(w,"invalid origin",403); return }
+	// 同一オリジンだけを許可し、null・欠落・外部オリジンを拒否する。
+	origins := r.Header.Values("Origin")
+	if len(origins) != 1 || origins[0] != "http://"+u.Host {
+		if u.Log != nil { u.Log.Log(diagnostic.Warn,"configuration UI POST rejected: origin mismatch") }
+		http.Error(w,"invalid origin",403)
+		return
+	}
 	r.Body = http.MaxBytesReader(w,r.Body,64*1024)
 	if err := r.ParseForm(); err != nil || r.PostForm.Get("token") != u.Token { http.Error(w,"invalid form",403); return }
 	switch r.URL.Path {

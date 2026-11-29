@@ -32,7 +32,10 @@ func TestUI(t *testing.T) {
 	for _, path := range []string{filepath.Join(base, "VRCX", "VRCX.sqlite3"), filepath.Join(base, "VRCX-0", "VRCX-0.sqlite3")} {
 		if !strings.Contains(w.Body.String(), `value="`+html.EscapeString(path)+`"`) { t.Fatalf("missing default path: %s", path) }
 	}
-	if got := post("http://example.com","missing"); got != 403 { t.Fatal(got) }
+	if w.Header().Get("Referrer-Policy") != "same-origin" { t.Fatal("form navigation requires a same-origin referrer policy") }
+	for _, origin := range []string{"", "null", "http://example.com", "https://"+u.Host, "http://"+u.Host+"/", "http://"+u.Host+"/other", "http://"+u.Host+"?x=1"} {
+		if got := post(origin,"missing"); got != 403 { t.Fatalf("accepted invalid origin %q: %d", origin, got) }
+	}
 	if got := post("http://"+u.Host,"missing"); got != 303 { t.Fatal(got) }
 	if got := post("http://"+u.Host,"missing"); got != 409 { t.Fatal(got) }
 	s,err := config.Load(u.Root)

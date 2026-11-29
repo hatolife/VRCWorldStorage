@@ -50,6 +50,10 @@
 - [46216835724](https://github.com/hatolife/VRCWorldStorage/actions/runs/46216835724): Windows/Linux 試験成功、展開 ZIP の BAT・オフライン・模擬同期の全操作成功。ただし Python sqlite3 の context manager が接続を閉じないため、試験用 DB の一時ディレクトリ削除で WinError 32。closing による明示クローズを追加して修正。
 - [46217118300](https://github.com/hatolife/VRCWorldStorage/actions/runs/46217118300) (71f5201)、[46217257265](https://github.com/hatolife/VRCWorldStorage/actions/runs/46217257265) (710d5fc)、[46217350530](https://github.com/hatolife/VRCWorldStorage/actions/runs/46217350530) (9e46cb5): 全ジョブ成功・ZIP 公開。最新の配布試験拡張は [Actions](https://github.com/hatolife/VRCWorldStorage/actions) で当該 SHA の結果を確認する。
 
+## 実機確認結果
+
+- 2026-11-29、配布 6e22788: 01、02、04 は利用者報告で終了コード 0（内容の詳細確認は残る）。03 の保存で invalid origin。Referrer-Policy: no-referrer が通常のフォーム POST の Origin を null にする問題を修正し、実ブラウザー試験を追加。05 は DB パス未指定で終了コード 2。標準 DB パスを両取得元の既定値とする修正済み。03、05 は新ビルドで再確認が必要。
+
 ## 残る検証・制約
 
 - A03/B04: 非協調プロセスが検査直後にパスを差し替える競合を完全には排除できない。強制終了でロックが残った場合は他のプロセスがないことを確認して手動解除する。物理電源断・実際の強制終了を伴う耐久試験は未実施。
