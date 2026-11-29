@@ -18,8 +18,8 @@ func run()(code int){
 	if err!=nil{fmt.Fprintln(os.Stderr,err);return 1}
 	c,args,err:=app.Parse(os.Args[1:],exe)
 	if err!=nil{fmt.Fprintln(os.Stderr,err);return 2}
-	if !(len(args)==1&&args[0]=="scan"||len(args)==4&&args[0]=="add"){
-		fmt.Fprintln(os.Stderr,"Usage: vrcws-favorites scan | add LOCAL_CATEGORY WORLD_ID TITLE")
+	if !(len(args)==1&&(args[0]=="scan"||args[0]=="diff"||args[0]=="checkpoint")||len(args)==2&&args[0]=="checkpoint"&&args[1]=="--allow-large"||len(args)==4&&args[0]=="add"||(len(args)==2||len(args)==3&&args[2]=="--apply")&&args[0]=="restore"){
+		fmt.Fprintln(os.Stderr,"Usage: vrcws-favorites scan | diff | checkpoint [--allow-large] | add LOCAL_CATEGORY WORLD_ID TITLE | restore current|previous|daily [--apply]")
 		return 2
 	}
 	l,err:=c.Logger("vrcws-favorites",os.Stderr)
@@ -34,10 +34,16 @@ func run()(code int){
 		state,err=favorites.Scan(c.Root)
 		result=state
 		l.Log(diagnostic.Debug,"directories=%d entries=%d mapped_groups=%d",len(state.Directories),len(state.Entries),len(state.Groups))
-	}else{
+	}else if args[0]=="add"{
 		result,err=favorites.Add(c.Root,args[1],args[2],args[3])
+	}else if args[0]=="diff"{
+		result,err=favorites.Inspect(c.Root)
+	}else if args[0]=="checkpoint"{
+		result,err=favorites.Checkpoint(c.Root,time.Now(),len(args)==2)
+	}else{
+		result,err=favorites.Restore(c.Root,args[1],len(args)==3)
 	}
-	if err!=nil{l.Log(diagnostic.Error,"favorites operation failed: %v",err);return 1}
+	if err!=nil{l.Log(diagnostic.Error,"favorites operation failed: %v",err);if result!=nil{_ = json.NewEncoder(os.Stdout).Encode(result)};return 1}
 	if err:=json.NewEncoder(os.Stdout).Encode(result);err!=nil{return 1}
 	return 0
 }

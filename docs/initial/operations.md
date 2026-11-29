@@ -47,3 +47,15 @@ _app\vrcws.exe favorites scan
 ```
 
 初期化済みの Local/ に新規参照を作成する。ID は既存の world.json と対応し、同一 ID が全領域にない場合だけ生成する。カテゴリは / 区切り、空文字は Local 直下。走査は VRChat/ と Local/ を対象とし、groups.json にない VRChat グループや欠落、リンク、不正 URL、重複を拒否する。通常ファイルは変更しない。生成時に ICO が存在する場合は絶対パスを記録する。復元、公式同期は未実装。
+
+## 正常分類の確定と復元（C05）
+
+```bat
+_app\vrcws.exe favorites checkpoint
+_app\vrcws.exe favorites diff
+_app\vrcws.exe favorites checkpoint --allow-large
+_app\vrcws.exe favorites restore previous
+_app\vrcws.exe favorites restore previous --apply
+```
+
+正常分類の current/previous/daily は data/recovery/favorites/generations.json に一括保存する。JST の日付で daily を更新する。50 件以上、10 件以上かつ 25% 以上、全消失、ディレクトリ消失、グループ対応の変更は警告。警告時は diff を確認してから --allow-large を使う。restore は current/previous/daily のプレビューが既定で、--apply 時に分類を変更する。適用前の全参照バイトは before-restore/ に退避する。個人メモを含むディレクトリは残す。不正な現在構造・異なるグループ対応・名前衝突では停止する。復元時には生成可能な現在の ICO を使用する。復元は複数ファイルの一括トランザクションではない。

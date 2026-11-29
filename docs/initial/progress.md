@@ -19,6 +19,8 @@
 | C03 | IN PROGRESS | Local の新規ショートカット生成、二領域走査、グループ対応、Windows 名制約、ID 重複検出を追加。CI 未確認、アイコン参照修復と Explorer 実機検証は残る。 |
 | C04 | IN PROGRESS | 構造検証と ID 単位の差分・大規模変更判定を追加。基準永続化・CLI 統合は残る。 |
 
+| C05 | IN PROGRESS | JST 日付による正常世代の永続化、差分警告、復元プレビューと適用、復元前退避、メモ保護を追加。CI 未確認。異常構造の復元・強制終了時の再開検証は残る。 |
+
 ## CI の確認記録
 
 - [46210488756](https://github.com/hatolife/VRCWorldStorage/actions/runs/46210488756): 開始時 dd4cb42、全ジョブ成功。
