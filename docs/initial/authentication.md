@@ -53,3 +53,10 @@ VRChat 自身が使用する API は一般開発者向けの安定した公式 S
 ## 未解決事項
 
 ガイドラインに適合する認証経路、CLI を跨ぐセッション再利用、Go SDK の対応状況、実際の VRC+ グループ上限と識別子、非公開ワールドの一覧取得、適切なリクエスト頻度。認証の PoC を早期に行い、成立しない場合もオフライン機能は独立して開発できるようにする。
+
+## D01 再調査（2026-11-29）
+
+- [Creator Guidelines](https://hello.vrchat.com/creator-guidelines)（2026-10-06 更新）の API Usage / Bots: 非公式 API は条件付きで利用可能だが、ログイン情報・ユーザー名・パスワード・認証トークン・セッションデータを要求・保存しないこと。OAuth は提供されていない。適切な User-Agent（アプリ名/版・連絡先）、キャッシュ、レート制限、バックオフ、429 での停止、同時刻ポーリング回避が必要。第三者の代理操作やアセット自動アップロードは禁止。
+- [Terms of Service](https://hello.vrchat.com/legal)、[Community Guidelines](https://hello.vrchat.com/community-guidelines) も確認。非公式 API には安定性・公式サポートの保証がない。認証経路が未確定のため、実アカウント認証の実装と実通信を有効化しない。ユーザーの同意だけでは規約適合の代わりにならない。
+- 非公式仕様: [グループ](https://next.vrchat.community/reference/get-favorite-groups)、[容量](https://vrchat.community/reference/get-favorite-limits)、[一覧](https://next.vrchat.community/reference/get-favorites)、[追加](https://vrchat.community/reference/add-favorite)。world と vrcPlusWorld を区別。n は 1～100、offset は 0 基準。お気に入り追加はワールド ID、削除は favorite レコード ID。複数タグの扱い、完全取得の判定、アカウントと容量の照合は実機未確認。
+- D02 の HTTP クライアントは架空の /mock/ プロトコルのみ。数値ループバック IP に限定し、プロキシ・リダイレクトを禁止する。実 VRChat の API とは互換ではなく、認証情報を入力・保存する機能もない。認証・ページ取得失敗、容量、800 件、429 等を合成データで検証する。実 API の仕様を確定したものではない。

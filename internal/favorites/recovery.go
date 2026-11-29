@@ -52,9 +52,9 @@ func validateState(s State)error{
 	}
 	mapped,remote:=map[string]bool{},map[string]bool{}
 	for _,g:=range s.Groups{
-		if !strings.HasPrefix(g.Path,"VRChat/")||strings.Count(g.Path,"/")!=1||!dirs[g.Path]||mapped[g.Path]||g.RemoteType!="world"||strings.TrimSpace(g.RemoteGroup)==""||remote[g.RemoteGroup]{return fmt.Errorf("invalid snapshot group mapping")}
+		if !strings.HasPrefix(g.Path,"VRChat/")||strings.Count(g.Path,"/")!=1||!dirs[g.Path]||mapped[g.Path]||(g.RemoteType!="world"&&g.RemoteType!="vrcPlusWorld")||strings.TrimSpace(g.RemoteGroup)==""||remote[g.RemoteType+":"+g.RemoteGroup]{return fmt.Errorf("invalid snapshot group mapping")}
 		mapped[g.Path]=true
-		remote[g.RemoteGroup]=true
+		remote[g.RemoteType+":"+g.RemoteGroup]=true
 	}
 	for p:=range dirs{if strings.HasPrefix(p,"VRChat/")&&!mapped[p]{return fmt.Errorf("unmapped group")}}
 	for _,e:=range s.Entries{

@@ -21,6 +21,9 @@
 
 | C05 | IN PROGRESS | JST 日付による正常世代の永続化、差分警告、復元プレビューと適用、復元前退避、メモ保護を追加。CI 未確認。異常構造の復元・強制終了時の再開検証は残る。 |
 
+| D01 | DONE（公開資料調査範囲） | 2026-10-06 版 Creator Guidelines と非公式 API を再確認。適合する認証経路は未確定のため実サービスは無効。 |
+| D02 | IN PROGRESS | RemoteClient、数値ループバック限定 HTTP、800 件の合成ページングと認証・429 異常を追加。CI 未確認。 |
+
 ## CI の確認記録
 
 - [46210488756](https://github.com/hatolife/VRCWorldStorage/actions/runs/46210488756): 開始時 dd4cb42、全ジョブ成功。

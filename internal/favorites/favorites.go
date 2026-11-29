@@ -112,7 +112,7 @@ func groups(root string)([]Group,error){
 	for _,v:=range g.Groups{
 		p:=strings.Split(v.Path,"/")
 		key:=v.RemoteType+"/"+v.RemoteGroup
-		if len(p)!=2||p[0]!="VRChat"||!validName(p[1])||v.RemoteType!="world"||strings.TrimSpace(v.RemoteGroup)==""||paths[strings.ToLower(v.Path)]||remote[key]{return nil,fmt.Errorf("invalid or duplicate group mapping")}
+		if len(p)!=2||p[0]!="VRChat"||!validName(p[1])||(v.RemoteType!="world"&&v.RemoteType!="vrcPlusWorld")||strings.TrimSpace(v.RemoteGroup)==""||paths[strings.ToLower(v.Path)]||remote[key]{return nil,fmt.Errorf("invalid or duplicate group mapping")}
 		paths[strings.ToLower(v.Path)]=true
 		remote[key]=true
 	}
