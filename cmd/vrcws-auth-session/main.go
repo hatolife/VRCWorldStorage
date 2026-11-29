@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/hatolife/VRCWorldStorage/internal/app"
+	"github.com/hatolife/VRCWorldStorage/internal/archive"
 	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
 	"github.com/hatolife/VRCWorldStorage/internal/vrchatapi"
 )
@@ -23,6 +24,9 @@ type result struct {
 	Cancelled bool
 	Groups int
 	Favorites int
+	WorldDetails int
+	Unavailable int
+	Archive archive.Result
 	Snapshot string
 	LoggedOut bool
 	Stopped string
@@ -100,14 +104,18 @@ func interactive(ctx context.Context,root string,l *diagnostic.Logger)(r result,
 	if s.State()!=vrchatapi.AuthAuthenticated{return r,fmt.Errorf("認証が完了しませんでした。")}
 	r.Authenticated=true
 	l.Log(diagnostic.Info,"認証成功。お気に入りグループと所属を取得します。")
-	state,err:=s.ReadFavorites(ctx)
+	snap,err:=s.CaptureFavorites(ctx)
 	if err!=nil{return r,err}
-	r.Groups=len(state.Groups)
-	r.Favorites=len(state.Favorites)
+	r.Groups=len(snap.State.Groups)
+	r.Favorites=len(snap.State.Favorites)
+	r.WorldDetails=len(snap.Worlds)
+	r.Unavailable=len(snap.Unavailable)
 	id,err:=diagnostic.NewRunID()
 	if err!=nil{return r,err}
-	r.Snapshot,err=vrchatapi.SaveFavorites(root,id,state)
+	r.Snapshot,err=vrchatapi.SaveSnapshot(root,id,snap)
 	if err!=nil{return r,err}
-	l.Log(diagnostic.Info,"お気に入り原本を保存しました。グループ=%d お気に入り=%d",r.Groups,r.Favorites)
+	r.Archive,err=archive.Import(ctx,root,r.Snapshot,func(v string){l.Log(diagnostic.Trace,"%s",v)})
+	if err!=nil{return r,err}
+	l.Log(diagnostic.Info,"公式原本・ワールド正本を保存しました。グループ=%d お気に入り=%d 詳細=%d 取得不可=%d",r.Groups,r.Favorites,r.WorldDetails,r.Unavailable)
 	return r,nil
 }

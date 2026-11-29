@@ -16,6 +16,7 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/raw"
 	"github.com/hatolife/VRCWorldStorage/internal/remote"
 	"github.com/hatolife/VRCWorldStorage/internal/vrcx"
+	"github.com/hatolife/VRCWorldStorage/internal/vrchatapi"
 )
 
 type Provenance struct {
@@ -137,6 +138,16 @@ func Import(ctx context.Context,root,snapshot string,report func(string))(Result
 	if err:=ctx.Err();err!=nil{return result,err}
 	m,p,err:=raw.Load(snapshot)
 	if err!=nil{return result,err}
+	if m.Source=="vrchat"{
+		s,err:=vrchatapi.DecodeSnapshot(m,p)
+		if err!=nil{return result,err}
+		e:=vrcx.Export{Groups:map[string][]vrcx.Membership{},Worlds:map[string]vrcx.World{}}
+		for _,f:=range s.State.Favorites{
+			e.Groups[f.Group]=append(e.Groups[f.Group],vrcx.Membership{WorldID:f.World})
+			e.Worlds[f.World]=s.Worlds[f.World]
+		}
+		return importExport(ctx,root,m,e,report)
+	}
 	e,err:=vrcx.Decode(m,p)
 	if err!=nil{return result,err}
 	return importExport(ctx,root,m,e,report)

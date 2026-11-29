@@ -83,10 +83,15 @@ func(s *Session) readFavorites(ctx context.Context)(remote.State,error){
 func(s *Session) ReadFavorites(ctx context.Context)(remote.State,error){
 	first,err:=s.readFavorites(ctx)
 	if err!=nil{return remote.State{},err}
-	last,err:=s.readFavorites(ctx)
-	if err!=nil{return remote.State{},err}
-	if !reflect.DeepEqual(first,last){return remote.State{},fmt.Errorf("取得中にお気に入りの内容が変化しました。")}
-	if err:=s.Check(ctx);err!=nil{return remote.State{},err}
-	if s.flow.State!=AuthAuthenticated||s.account!=first.Account{return remote.State{},fmt.Errorf("取得中に認証状態が変化しました。")}
+	if err:=s.confirmFavorites(ctx,first);err!=nil{return remote.State{},err}
 	return first,nil
+}
+
+func(s *Session) confirmFavorites(ctx context.Context,first remote.State)error{
+	last,err:=s.readFavorites(ctx)
+	if err!=nil{return err}
+	if !reflect.DeepEqual(first,last){return fmt.Errorf("取得中にお気に入りの内容が変化しました。")}
+	if err:=s.Check(ctx);err!=nil{return err}
+	if s.flow.State!=AuthAuthenticated||s.account!=first.Account{return fmt.Errorf("取得中に認証状態が変化しました。")}
+	return nil
 }
