@@ -63,13 +63,14 @@ func Run(ctx context.Context,root string,report func(string))(Result,error){
 	imported,err:=archive.ImportMock(ctx,dir,out.Snapshot,report)
 	if err!=nil{return out,err}
 	out.Worlds=imported.Created
+	// 二件目の画像取得を失敗させ、確定済み一件を残す。
+	m.Fault=func(method,path string)int{if strings.Contains(path,"/mock/image/"+id2+"/thumbnail"){return 503};return 0}
+	partial,err:=FetchImages(ctx,c,dir,snap.State,report)
+	if err==nil||partial.Saved!=1{return out,fmt.Errorf("image fault not detected")}
+	m.Fault=nil
+	resumed,err:=FetchImages(ctx,c,dir,snap.State,report)
+	if err!=nil||resumed.Saved!=1||resumed.Skipped!=1||resumed.Unavailable!=2{return out,fmt.Errorf("image resume failed: %+v %v",resumed,err)}
 	for _,f:=range snap.State.Favorites{
-		for _,kind:=range []string{"thumbnail"}{
-			b,err:=c.Image(ctx,f.World,kind)
-			if err!=nil{return out,err}
-			if _,err:=worldimage.SaveBytes(ctx,dir,f.World,kind,"mock",b);err!=nil{return out,err}
-			if ok,err:=worldimage.Has(dir,f.World,kind);err!=nil||!ok{return out,fmt.Errorf("image verification failed: %v",err)}
-		}
 		if _,err:=worldimage.Generate(dir,f.World);err!=nil{return out,err}
 	}
 	if err:=favorites.InitRemoteGroups(dir,snap.State);err!=nil{return out,err}

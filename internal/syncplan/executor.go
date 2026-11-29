@@ -241,7 +241,11 @@ func(e Executor)Recover(ctx context.Context)(Journal,error){
 	j,old,err:=readJournal(e.Path)
 	if err!=nil{return j,err}
 	if j.Recovering{
-		if j.Complete{return j,nil}
+		if j.Complete{
+			r,err:=e.read(ctx)
+			if err!=nil||!reflect.DeepEqual(r,j.Expected){return j,fmt.Errorf("recovered remote state changed")}
+			return j,nil
+		}
 		err=e.execute(ctx,&j,&old)
 		return j,err
 	}
