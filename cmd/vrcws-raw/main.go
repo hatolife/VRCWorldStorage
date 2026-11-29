@@ -21,12 +21,19 @@ func run() (code int) {
 	if err != nil { fmt.Fprintln(os.Stderr,err); return 1 }
 	c,args,err := app.Parse(os.Args[1:],exe)
 	if err != nil { fmt.Fprintln(os.Stderr,err); return 2 }
-	if len(args) != 2 || args[0] != "verify" { fmt.Fprintln(os.Stderr,"Usage: vrcws-raw verify SNAPSHOT_DIRECTORY"); return 2 }
+	if (len(args) != 1 && len(args) != 2) || args[0] != "verify" { fmt.Fprintln(os.Stderr,"Usage: vrcws-raw verify [SNAPSHOT_DIRECTORY]"); return 2 }
 	l,err := c.Logger("vrcws-raw",os.Stderr)
 	if err != nil { fmt.Fprintln(os.Stderr,"WARN:",err) }
 	if l == nil { return 1 }
 	start := time.Now()
 	defer func(){ l.Log(diagnostic.Info,"exit=%d elapsed=%s",code,time.Since(start)); if err := l.Close(); err != nil { fmt.Fprintln(os.Stderr,err) } }()
+	if len(args)==1 {
+		candidates,err:=raw.LatestLocal(c.Root,vrcx.Accept)
+		if err!=nil { l.Log(diagnostic.Error,"verify failed: %v",err); return 1 }
+		for _,v:=range candidates { l.Log(diagnostic.Info,"verified source=%s path=%q",v.Manifest.Source,v.Dir) }
+		if err:=json.NewEncoder(os.Stdout).Encode(candidates);err!=nil{return 1}
+		return 0
+	}
 	l.Log(diagnostic.Info,"verifying raw snapshot")
 	m,p,err := raw.Load(args[1])
 	if err == nil {
