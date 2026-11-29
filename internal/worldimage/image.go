@@ -31,12 +31,15 @@ type Record struct {
 	Format string           `json:"format"`
 	SHA256 string           `json:"sha256"`
 	AcquiredAt time.Time    `json:"acquiredAt"`
+	Source string `json:"source"`
 }
 
 func worldDir(root,id string)(string,error){
 	if !worldID.MatchString(id){return "",fmt.Errorf("invalid world ID")}
 	p:=filepath.Join(root,"data","worlds",id)
 	if err:=safepath.Check(filepath.Join(p,"world.json"));err!=nil{return "",err}
+	info,err:=os.Lstat(filepath.Join(p,"world.json"))
+	if err!=nil||!info.Mode().IsRegular(){return "",fmt.Errorf("invalid world record")}
 	return p,nil
 }
 
@@ -81,7 +84,7 @@ func load(dir string)(image.Image,Record,error){
 	d:=json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	if err:=d.Decode(&r);err!=nil{return nil,r,err}
-	if d.Decode(new(any))!=io.EOF||r.SchemaVersion!=1||r.AcquiredAt.IsZero()||(r.Format!="jpeg"&&r.Format!="png"){return nil,r,fmt.Errorf("invalid image record")}
+	if d.Decode(new(any))!=io.EOF||r.SchemaVersion!=1||r.AcquiredAt.IsZero()||(r.Source!="local"&&r.Source!="mock")||(r.Format!="jpeg"&&r.Format!="png"){return nil,r,fmt.Errorf("invalid image record")}
 	b,err=readFile(filepath.Join(dir,"original."+r.Format),maxBytes)
 	if err!=nil{return nil,r,err}
 	if digest(b)!=r.SHA256{return nil,r,fmt.Errorf("image digest mismatch")}
@@ -92,11 +95,16 @@ func load(dir string)(image.Image,Record,error){
 
 // 最初の正常な画像だけを確定し、異なる画像による上書きを拒否する。
 func Save(ctx context.Context,root,id,kind,source string)(Record,error){
+	b,err:=readFile(source,maxBytes)
+	if err!=nil{return Record{},err}
+	return SaveBytes(ctx,root,id,kind,"local",b)
+}
+
+func SaveBytes(ctx context.Context,root,id,kind,source string,b []byte)(Record,error){
 	var r Record
+	if len(b)>maxBytes||(source!="local"&&source!="mock"){return r,fmt.Errorf("invalid image source or size")}
 	if kind!="thumbnail"&&kind!="image"{return r,fmt.Errorf("invalid image kind")}
 	p,err:=worldDir(root,id)
-	if err!=nil{return r,err}
-	b,err:=readFile(source,maxBytes)
 	if err!=nil{return r,err}
 	_,format,err:=decode(b)
 	if err!=nil{return r,err}
@@ -115,7 +123,7 @@ func Save(ctx context.Context,root,id,kind,source string)(Record,error){
 		if old.SHA256!=digest(b){return r,fmt.Errorf("first image already exists")}
 		return old,nil
 	}else if !os.IsNotExist(err){return r,err}
-	r=Record{1,format,digest(b),time.Now().UTC()}
+	r=Record{1,format,digest(b),time.Now().UTC(),source}
 	stage,err:=os.MkdirTemp(base,".staging-")
 	if err!=nil{return r,err}
 	defer os.RemoveAll(stage)
@@ -181,4 +189,14 @@ func Generate(root,id string)(string,error){
 		return target,os.Rename(f.Name(),target)
 	}else if !os.IsNotExist(err){return "",err}
 	return target,safepath.PublishNew(f.Name(),target)
+}
+
+func Has(root,id,kind string)(bool,error){
+	if kind!="thumbnail"&&kind!="image"{return false,fmt.Errorf("invalid image kind")}
+	p,err:=worldDir(root,id)
+	if err!=nil{return false,err}
+	dir:=filepath.Join(p,"images",kind)
+	if _,err:=os.Lstat(dir);os.IsNotExist(err){return false,nil}else if err!=nil{return false,err}
+	_,_,err=load(dir)
+	return err==nil,err
 }

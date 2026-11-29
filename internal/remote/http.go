@@ -113,3 +113,20 @@ func(h *HTTP)Delete(ctx context.Context,id string)error{
 	if !favoriteID.MatchString(id){return fmt.Errorf("invalid favorite ID")}
 	return h.request(ctx,"DELETE","/mock/favorites/"+id,nil,nil)
 }
+
+ // Image は固定の模擬エンドポイントから画像だけを取得する。
+func(h *HTTP)Image(ctx context.Context,id,kind string)([]byte,error){
+	if !ValidWorld(id)||(kind!="image"&&kind!="thumbnail"){return nil,fmt.Errorf("invalid image request")}
+	req,err:=http.NewRequestWithContext(ctx,"GET",h.base+"/mock/image/"+id+"/"+kind,nil)
+	if err!=nil{return nil,err}
+	req.Header.Set("User-Agent","VRCWorldStorage/0.0.1 mock-only")
+	resp,err:=h.client.Do(req)
+	if err!=nil{return nil,err}
+	defer resp.Body.Close()
+	if h.Report!=nil{h.Report(fmt.Sprintf("image status=%d",resp.StatusCode))}
+	if resp.StatusCode!=200{return nil,StatusError{resp.StatusCode,resp.Header.Get("Retry-After")}}
+	b,err:=io.ReadAll(io.LimitReader(resp.Body,(32<<20)+1))
+	if err!=nil{return nil,err}
+	if len(b)>32<<20{return nil,fmt.Errorf("image too large")}
+	return b,nil
+}

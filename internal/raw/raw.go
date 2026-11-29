@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-var sourcePattern = regexp.MustCompile(`^(vrcx|vrcx0|vrchat)$`)
+var sourcePattern = regexp.MustCompile(`^(vrcx|vrcx0|vrchat|vrchat-mock)$`)
 var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$`)
 var reserved = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$`)
 var filePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}\.json$`)

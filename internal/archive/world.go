@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/hatolife/VRCWorldStorage/internal/raw"
+	"github.com/hatolife/VRCWorldStorage/internal/remote"
 	"github.com/hatolife/VRCWorldStorage/internal/vrcx"
 )
 
@@ -138,6 +139,29 @@ func Import(ctx context.Context,root,snapshot string,report func(string))(Result
 	if err!=nil{return result,err}
 	e,err:=vrcx.Decode(m,p)
 	if err!=nil{return result,err}
+	return importExport(ctx,root,m,e,report)
+}
+
+// ImportMock は明示的な模擬処理専用の入口とする。
+func ImportMock(ctx context.Context,root,snapshot string,report func(string))(Result,error){
+	m,p,err:=raw.Load(snapshot)
+	if err!=nil{return Result{},err}
+	s,err:=remote.DecodeSnapshot(m,p)
+	if err!=nil{return Result{},err}
+	e:=vrcx.Export{Groups:map[string][]vrcx.Membership{},Worlds:map[string]vrcx.World{}}
+	for _,f:=range s.State.Favorites{
+		e.Groups[f.Group]=append(e.Groups[f.Group],vrcx.Membership{WorldID:f.World})
+		w,ok:=s.Worlds[f.World]
+		info:=vrcx.World{CacheFound:ok}
+		if ok{info.Name=&w.Name}
+		e.Worlds[f.World]=info
+	}
+	return importExport(ctx,root,m,e,report)
+}
+
+func importExport(ctx context.Context,root string,m raw.Manifest,e vrcx.Export,report func(string))(Result,error){
+	var result Result
+	if report==nil{report=func(string){}}
 	for _,dir:=range []string{root,filepath.Join(root,"data"),filepath.Join(root,"data","worlds")}{
 		if err:=ensureDir(dir);err!=nil{return result,err}
 	}

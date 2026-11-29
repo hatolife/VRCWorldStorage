@@ -14,6 +14,7 @@ type Mock struct{
 	mu sync.Mutex
 	State State
 	Worlds map[string]World
+	Images map[string][]byte
 	Fault func(method,path string)int
 	AfterMutation func()bool
 	revision int
@@ -36,6 +37,11 @@ func(m *Mock)ServeHTTP(w http.ResponseWriter,r *http.Request){
 		n,e2:=strconv.Atoi(r.URL.Query().Get("n"))
 		if e1!=nil||e2!=nil||offset<0||offset>len(s.Favorites)||n<1||n>100{w.WriteHeader(400);return}
 		send(Page{rev,offset,len(s.Favorites),s.Favorites[offset:min(len(s.Favorites),offset+n)]})
+	case r.Method=="GET"&&strings.HasPrefix(r.URL.Path,"/mock/image/"):
+		b,ok:=m.Images[strings.TrimPrefix(r.URL.Path,"/mock/image/")]
+		if !ok{w.WriteHeader(404);return}
+		w.Header().Set("Content-Type","application/octet-stream")
+		_,_=w.Write(b)
 	case r.Method=="GET"&&strings.HasPrefix(r.URL.Path,"/mock/world/"):
 		id:=strings.TrimPrefix(r.URL.Path,"/mock/world/")
 		world,ok:=m.Worlds[id]
