@@ -99,12 +99,17 @@ func prepare(ctx context.Context,root string,imports config.Import,source,snapsh
 	for _,v:=range []struct{path,source string}{{imports.VRCXPath,"vrcx-cache"},{imports.VRCX0Path,"vrcx0-cache"}}{
 		if v.path!=""{caches=append(caches,worldimage.Cache{Directory:filepath.Join(filepath.Dir(v.path),"ImageCache"),Source:v.source})}
 	}
+	for _,v:=range caches{
+		info,err:=os.Stat(v.Directory)
+		l.Log(diagnostic.Info,"image cache source=%s directory=%q available=%t",v.Source,v.Directory,err==nil&&info.IsDir())
+	}
 	ids:=make([]string,0,len(e.Worlds))
 	for id:=range e.Worlds{ids=append(ids,id)}
 	sort.Strings(ids)
 	for i,id:=range ids{
 		if err:=ctx.Err();err!=nil{return r,err}
 		w:=e.Worlds[id]
+		l.Log(diagnostic.Trace,"image candidate world=%s thumbnail_url_present=%t image_url_present=%t",id,w.ThumbnailImageURL!=nil&&*w.ThumbnailImageURL!="",w.ImageURL!=nil&&*w.ImageURL!="")
 		has,err:=worldimage.Has(root,id,"thumbnail")
 		if err==nil&&!has&&w.ThumbnailImageURL!=nil{has,err=worldimage.ImportCached(ctx,root,id,"thumbnail",*w.ThumbnailImageURL,caches)}
 		if err==nil&&!has{

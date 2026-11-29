@@ -84,7 +84,7 @@ func load(dir string)(image.Image,Record,error){
 	d:=json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	if err:=d.Decode(&r);err!=nil{return nil,r,err}
-	if d.Decode(new(any))!=io.EOF||r.SchemaVersion!=1||r.AcquiredAt.IsZero()||(r.Source!="local"&&r.Source!="mock"&&r.Source!="vrcx-cache"&&r.Source!="vrcx0-cache")||(r.Format!="jpeg"&&r.Format!="png"){return nil,r,fmt.Errorf("invalid image record")}
+	if d.Decode(new(any))!=io.EOF||r.SchemaVersion!=1||r.AcquiredAt.IsZero()||(r.Source!="local"&&r.Source!="mock"&&r.Source!="vrcx-cache"&&r.Source!="vrcx0-cache"&&r.Source!="public-thumbnail")||(r.Format!="jpeg"&&r.Format!="png"){return nil,r,fmt.Errorf("invalid image record")}
 	b,err=readFile(filepath.Join(dir,"original."+r.Format),maxBytes)
 	if err!=nil{return nil,r,err}
 	if digest(b)!=r.SHA256{return nil,r,fmt.Errorf("image digest mismatch")}
@@ -102,7 +102,7 @@ func Save(ctx context.Context,root,id,kind,source string)(Record,error){
 
 func SaveBytes(ctx context.Context,root,id,kind,source string,b []byte)(Record,error){
 	var r Record
-	if len(b)>maxBytes||(source!="local"&&source!="mock"&&source!="vrcx-cache"&&source!="vrcx0-cache"){return r,fmt.Errorf("invalid image source or size")}
+	if len(b)>maxBytes||(source!="local"&&source!="mock"&&source!="vrcx-cache"&&source!="vrcx0-cache"&&source!="public-thumbnail"){return r,fmt.Errorf("invalid image source or size")}
 	if kind!="thumbnail"&&kind!="image"{return r,fmt.Errorf("invalid image kind")}
 	p,err:=worldDir(root,id)
 	if err!=nil{return r,err}

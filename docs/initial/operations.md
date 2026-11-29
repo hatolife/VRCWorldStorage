@@ -1,6 +1,6 @@
 # 初期開発 ZIP の操作手順
 
-展開先のフォルダごとにデータを独立保存する。コマンド例は展開先の cmd.exe から実行する。すべてローカル処理であり、VRChat API には接続しない。
+展開先のフォルダごとにデータを独立保存する。コマンド例は展開先の cmd.exe から実行する。既定の操作はローカル処理。14 の --apply のみ公開画像 URL に通信する。認証・同期は無効。
 
 全 BAT は処理終了時に `ERRORLEVEL=0`（成功）または非 0 の終了コードを表示し、キー入力まで `pause` する。終了コード表示と待機メッセージは stderr に出力するため、stdout の JSON はそのまま利用できる。自動実行で待機を省略する場合は `set VRCWS_NO_PAUSE=1` を設定する。BAT は元の終了コードを返す。
 
@@ -20,6 +20,7 @@
 | 11 - mock.bat | 隔離された模擬同期・故障復旧試験 |
 | 12 - prepare-local.bat | 実データからローカル分類・キャッシュ画像・ICO を一括準備 |
 | 13 - open-favorites.bat | 通常の favorites フォルダを Explorer で開く |
+| 14 - fetch-thumbnails.bat | 公開サムネイル取得候補の確認。--apply で明示的に取得 |
 
 ```bat
 _app\vrcws.exe vrcx-export --db "D:\VRCX\VRCX.sqlite3"
@@ -108,3 +109,8 @@ _app\vrcws.exe mock demo
 画像は設定済み VRCX/VRCX-0 DB の親ディレクトリの ImageCache/<file-id>/<version>.png を読み取り専用で参照する。URL 内の file ID・版を検証し、PNG/JPEG の実体を検証する。既存の初回画像は保持する。画像 URL をネットワークで取得しない。キャッシュにない画像は MissingImages として報告し、標準アイコンのショートカットを生成する。実画像はキャッシュ内に存在する分のみ。ImageErrors があれば終了コード 1 として報告する（分類の準備は可能な範囲で実行する）。画像・認証情報の外部送信は行わない。
 
 結果の Worlds、Shortcuts.Added、Shortcuts.AlreadyClassified、Icons、MissingImages、ImageErrors、FavoritesDirectory を確認する。元 DB、原本、キャッシュを変更しない。実アカウントへの同期は引き続き無効。
+
+
+## 公開画像の取得試験
+
+12 の後で 14 - fetch-thumbnails.bat を起動すると、通信なしで公開画像の取得候補を集計する。cmd.exe で `"14 - fetch-thumbnails.bat" --apply` と実行した場合だけ、保存済み正本の releaseStatus が public のワールドの許可済み HTTPS サムネイル URL に GET する。既存画像は再取得しない。認証情報、Cookie、プロキシ、リダイレクト、任意 URL、クエリは使用しない。1 回の既定上限は 20 リクエスト、明示 --limit 1〜400、直前の応答完了から最低 2 秒、並列なし。404 は未取得として継続、その他の異常 HTTP や通信エラーは再送せず停止する。特に 429 時は再実行を急がない。User-Agent は製品名・版・問い合わせ先の公開 Issue URL。実サービスは未検証。公開画像でも認証が必要な場合は取得しない。取得済み画像を保存し、ICO と既存参照のアイコン欄を更新する。分類の移動・削除は行わない。非公開・公開状態不明、未対応 URL は除外する。プレビューの Eligible、SkippedNonPublic、UnsupportedURL、実行時の Requests、Downloaded、NotFound、Deferred、Stopped を確認する。実 API 認証・同期は無効。

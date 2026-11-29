@@ -177,4 +177,4 @@ Git は任意。永続データとお気に入りを管理可能にし、生成�
 
 ### C02 の初回画像形式
 
-`data/worlds/<id>/images/thumbnail/` および `images/image/` に `record.json`（schemaVersion: 1、format: png/jpeg、sha256、acquiredAt、source: local/mock/vrcx-cache/vrcx0-cache）と `original.png` または `original.jpeg` を保存する。原本バイトは変更しない。PNG/JPEG のみ、32 MiB・16 Mi ピクセルまで。最初の正常な画像は不変とし、同一ハッシュは再利用、異なる画像による上書きは拒否。生成 ICO は `data/cache/icons/<id>.ico`。明示的な最新画像更新は後続候補。模擬通信では取得元を mock と記録する。
+`data/worlds/<id>/images/thumbnail/` および `images/image/` に `record.json`（schemaVersion: 1、format: png/jpeg、sha256、acquiredAt、source: local/mock/vrcx-cache/vrcx0-cache/public-thumbnail）と `original.png` または `original.jpeg` を保存する。原本バイトは変更しない。PNG/JPEG のみ、32 MiB・16 Mi ピクセルまで。最初の正常な画像は不変とし、同一ハッシュは再利用、異なる画像による上書きは拒否。生成 ICO は `data/cache/icons/<id>.ico`。明示的な最新画像更新は後続候補。模擬通信では取得元を mock と記録する。
