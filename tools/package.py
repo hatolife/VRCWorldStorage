@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Windows 用開発 ZIP を作成する。"""
 import datetime
+from contextlib import closing
 import json
 import os
 from pathlib import Path
@@ -136,7 +137,7 @@ def main():
 				return json.loads(p.stdout)
 			db = Path(tmp) / "合成 DB.sqlite3"
 			id1 = "wrld_00000000-0000-0000-0000-000000000001"
-			with sqlite3.connect(db) as conn:
+			with closing(sqlite3.connect(db)) as conn, conn:
 				conn.executescript("""
 				CREATE TABLE favorite_world(id INTEGER PRIMARY KEY,created_at TEXT,world_id TEXT,group_name TEXT);
 				CREATE TABLE cache_world(id TEXT PRIMARY KEY,added_at TEXT,author_id TEXT,author_name TEXT,created_at TEXT,description TEXT,image_url TEXT,name TEXT,release_status TEXT,thumbnail_image_url TEXT,updated_at TEXT,version INTEGER);
