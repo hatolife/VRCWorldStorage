@@ -26,6 +26,8 @@
 
 | D03 | IN PROGRESS | Base/Remote/Desired の純粋計画、アカウント・グループ・容量・取得可否の保護、満杯循環と競合試験を追加。CI 未確認。 |
 
+| D04 | IN PROGRESS | 操作前ジャーナル、適用後再取得、応答不明時の照合、明示再開・元所属復元、429/503 故障注入試験を追加。CLI 統合と CI 確認は残る。 |
+
 ## CI の確認記録
 
 - [46210488756](https://github.com/hatolife/VRCWorldStorage/actions/runs/46210488756): 開始時 dd4cb42、全ジョブ成功。
