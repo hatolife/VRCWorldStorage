@@ -9,6 +9,8 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/archive"
 	"github.com/hatolife/VRCWorldStorage/internal/favorites"
 	"github.com/hatolife/VRCWorldStorage/internal/layout"
+	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
+	"github.com/hatolife/VRCWorldStorage/internal/syncplan"
 	"github.com/hatolife/VRCWorldStorage/internal/remote"
 	"github.com/hatolife/VRCWorldStorage/internal/vrchatapi"
 	"github.com/hatolife/VRCWorldStorage/internal/vrcx"
@@ -30,8 +32,21 @@ func TestOfficialImport(t *testing.T){
 	memo:=filepath.Join(root,"favorites","Local","Test","memo.txt")
 	if err:=os.WriteFile(memo,[]byte("keep"),0600);err!=nil{t.Fatal(err)}
 	s:=suite{library:root}
-	if err:=s.importOfficial(snap);err!=nil{t.Fatal(err)}
+	prepared,err:=officialsync.Prepare(context.Background(),root,path,nil)
+	if err!=nil{t.Fatal(err)}
+	if err:=s.verifyOfficial(snap,prepared);err!=nil{t.Fatal(err)}
 	if b,err:=os.ReadFile(memo);err!=nil||string(b)!="keep"{t.Fatal("memo changed",err)}
 	w,err:=archive.List(root)
 	if err!=nil||len(w)!=2{t.Fatal(w,err)}
+	// 公式分類から一件を Local へ移し、再取得しても編集が消えないことを確認する。
+	st,err:=favorites.Scan(root)
+	if err!=nil{t.Fatal(err)}
+	for _,e:=range st.Entries{if e.ID==id1{if err:=os.Rename(filepath.Join(root,"favorites",filepath.FromSlash(e.Path)),filepath.Join(root,"favorites","Local","Test","moved.url"));err!=nil{t.Fatal(err)}}}
+	path2,err:=vrchatapi.SaveSnapshot(root,"second",snap)
+	if err!=nil{t.Fatal(err)}
+	prepared,err=officialsync.Prepare(context.Background(),root,path2,nil)
+	if err!=nil||prepared.Initialized||prepared.Operations!=1{t.Fatal(prepared,err)}
+	base,err:=syncplan.LoadBaseline(prepared.Baseline)
+	if err!=nil||len(base.Favorites)!=2{t.Fatal(base,err)}
+	if _,err:=os.Stat(filepath.Join(root,"favorites","Local","Test","moved.url"));err!=nil{t.Fatal(err)}
 }

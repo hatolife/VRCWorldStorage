@@ -13,6 +13,8 @@ import (
 
 	"github.com/hatolife/VRCWorldStorage/internal/app"
 	"github.com/hatolife/VRCWorldStorage/internal/archive"
+	"github.com/hatolife/VRCWorldStorage/internal/layout"
+	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
 	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
 	"github.com/hatolife/VRCWorldStorage/internal/vrchatapi"
 )
@@ -27,6 +29,7 @@ type result struct {
 	WorldDetails int
 	Unavailable int
 	Archive archive.Result
+	Sync officialsync.Result
 	Snapshot string
 	LoggedOut bool
 	Stopped string
@@ -65,7 +68,8 @@ func interactive(ctx context.Context,root string,l *diagnostic.Logger)(r result,
 	in:=bufio.NewReader(os.Stdin)
 	fmt.Fprintln(os.Stderr,"VRChat 認証（本人利用向け試験機能）")
 	fmt.Fprintln(os.Stderr,"VRChat の利用条件上許容されることを確認した場合のみ、本人のアカウントで実行してください。")
-	fmt.Fprintln(os.Stderr,"認証情報は保存しません。お気に入りも変更しません。")
+	fmt.Fprintln(os.Stderr,"認証情報は保存しません。VRChat 側のお気に入りも変更しません。")
+	fmt.Fprintln(os.Stderr,"初回は公式所属を優先してローカル分類を作成し、次回以降は編集を保持して同期計画だけを作成します。")
 	fmt.Fprint(os.Stderr,"認証を開始しますか？ [y/N]: ")
 	choice,err:=in.ReadString('\n')
 	if err!=nil{return r,fmt.Errorf("確認入力を読み取れませんでした。")}
@@ -114,8 +118,12 @@ func interactive(ctx context.Context,root string,l *diagnostic.Logger)(r result,
 	if err!=nil{return r,err}
 	r.Snapshot,err=vrchatapi.SaveSnapshot(root,id,snap)
 	if err!=nil{return r,err}
+	if err:=layout.Init(root);err!=nil{return r,err}
 	r.Archive,err=archive.Import(ctx,root,r.Snapshot,func(v string){l.Log(diagnostic.Trace,"%s",v)})
 	if err!=nil{return r,err}
 	l.Log(diagnostic.Info,"公式原本・ワールド正本を保存しました。グループ=%d お気に入り=%d 詳細=%d 取得不可=%d",r.Groups,r.Favorites,r.WorldDetails,r.Unavailable)
+	r.Sync,err=officialsync.Prepare(ctx,root,r.Snapshot,func(ctx context.Context,id string)(bool,error){_,ok,err:=s.ReadWorld(ctx,id);return ok,err})
+	if err!=nil{return r,err}
+	l.Log(diagnostic.Info,"同期計画を保存しました。初期化=%t 操作数=%d 警告=%t パス=%q",r.Sync.Initialized,r.Sync.Operations,r.Sync.Warning,r.Sync.PlanPath)
 	return r,nil
 }

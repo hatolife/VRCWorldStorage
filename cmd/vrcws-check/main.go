@@ -27,6 +27,7 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"github.com/hatolife/VRCWorldStorage/internal/vrcx"
 	"github.com/hatolife/VRCWorldStorage/internal/vrchatapi"
+	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
 )
 
 type stepResult struct {
@@ -481,7 +482,7 @@ func (s *suite) authSession()(string,error){
 		args=append(args,"--apply")
 	}
 	b,err:=s.command("16",s.library,args...)
-	var r struct{Mode,State,Snapshot,Stopped string;Authenticated,Cancelled,LoggedOut bool;Groups,Favorites,WorldDetails,Unavailable int}
+	var r struct{Mode,State,Snapshot,Stopped string;Authenticated,Cancelled,LoggedOut bool;Groups,Favorites,WorldDetails,Unavailable int;Sync officialsync.Result}
 	if parseErr:=json.Unmarshal(b,&r);parseErr!=nil{if err!=nil{return "",err};return "",parseErr}
 	if err!=nil{return r.Stopped,err}
 	if r.Stopped!=""{return r.Stopped,fmt.Errorf("認証処理が停止しました。")}
@@ -496,6 +497,6 @@ func (s *suite) authSession()(string,error){
 	snap,err:=vrchatapi.DecodeSnapshot(m,p)
 	if err!=nil{return "",err}
 	if len(snap.State.Groups)!=r.Groups||len(snap.State.Favorites)!=r.Favorites||len(snap.Worlds)!=r.WorldDetails||len(snap.Unavailable)!=r.Unavailable{return "",fmt.Errorf("公式原本の件数が一致しません。")}
-	if err:=s.importOfficial(snap);err!=nil{return "",err}
-	return fmt.Sprintf("認証成功、グループ=%d お気に入り=%d 詳細=%d 取得不可=%d、原本検証・公式分類生成・ログアウト完了",r.Groups,r.Favorites,r.WorldDetails,r.Unavailable),nil
+	if err:=s.verifyOfficial(snap,r.Sync);err!=nil{return "",err}
+	return fmt.Sprintf("認証成功、グループ=%d お気に入り=%d 詳細=%d 取得不可=%d、原本検証・公式分類・同期基準・初期計画・ログアウト完了",r.Groups,r.Favorites,r.WorldDetails,r.Unavailable),nil
 }

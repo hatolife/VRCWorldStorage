@@ -78,3 +78,25 @@ func SaveVerifiedBaseline(ctx context.Context,c remote.Client,path string,expect
 	if !bytes.Equal(old,current){return fmt.Errorf("baseline changed")}
 	return os.Rename(tmp.Name(),path)
 }
+
+
+// InitializeCapturedBaseline は二重取得・照合済みの初回原本専用。既存基準を更新しない。
+func InitializeCapturedBaseline(path string,state remote.State)error{
+	if err:=remote.Validate(state);err!=nil{return err}
+	if err:=safepath.EnsureDir(filepath.Dir(path));err!=nil{return err}
+	lock:=path+".lock"
+	l,err:=os.OpenFile(lock,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+	if err!=nil{return err}
+	defer os.Remove(lock)
+	if err:=l.Close();err!=nil{return err}
+	b,err:=json.MarshalIndent(Baseline{1,remote.Normalize(state)},"","\t")
+	if err!=nil{return err}
+	f,err:=os.CreateTemp(filepath.Dir(path),".baseline-")
+	if err!=nil{return err}
+	defer os.Remove(f.Name())
+	if _,err:=f.Write(append(b,'\n'));err!=nil{f.Close();return err}
+	if err:=f.Sync();err!=nil{f.Close();return err}
+	if err:=f.Close();err!=nil{return err}
+	if err:=safepath.Check(filepath.Dir(path));err!=nil{return err}
+	return safepath.PublishNew(f.Name(),path)
+}
