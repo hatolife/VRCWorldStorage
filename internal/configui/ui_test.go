@@ -31,3 +31,36 @@ func TestUI(t *testing.T) {
 	s,err := config.Load(u.Root)
 	if err != nil || s.Config.Log.ConsoleLevel != "debug"||s.Config.Import.VRCXPath!=filepath.Join(u.Root,"VRCX.sqlite3") { t.Fatalf("%+v %v",s,err) }
 }
+
+func TestUIInvalidInputsAndReset(t *testing.T) {
+	stopped:=false
+	u:=&UI{Root:t.TempDir(),Token:"test-token",Host:"127.0.0.1:1234",Stop:func(){stopped=true}}
+	post:=func(host,action,token,revision,level,path string)int{
+		t.Helper()
+		form:=url.Values{"token":{token},"revision":{revision},"consoleLevel":{level},"fileLevel":{"trace"},"fileEnabled":{"true"},"vrcxPath":{path}}
+		r:=httptest.NewRequest("POST","http://"+host+"/"+u.Token+"/"+action,strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type","application/x-www-form-urlencoded")
+		r.Header.Set("Origin","http://"+u.Host)
+		w:=httptest.NewRecorder()
+		u.ServeHTTP(w,r)
+		return w.Code
+	}
+	for _,tc:=range []struct{host,action,token,level,path string;status int}{
+		{"example.com","save",u.Token,"debug","",403},
+		{u.Host,"save","bad","debug","",403},
+		{u.Host,"save",u.Token,"invalid","",400},
+		{u.Host,"save",u.Token,"debug","relative.sqlite3",400},
+		{u.Host,"unknown",u.Token,"debug","",404},
+	}{
+		if status:=post(tc.host,tc.action,tc.token,"missing",tc.level,tc.path);status!=tc.status{t.Fatalf("%+v: %d",tc,status)}
+	}
+	s,err:=config.Load(u.Root)
+	if err!=nil||s.Revision!="missing"{t.Fatalf("invalid requests wrote config: %+v %v",s,err)}
+	if got:=post(u.Host,"save",u.Token,"missing","debug","");got!=303{t.Fatal(got)}
+	s,err=config.Load(u.Root)
+	if err!=nil{t.Fatal(err)}
+	if got:=post(u.Host,"reset",u.Token,s.Revision,"","");got!=303{t.Fatal(got)}
+	s,err=config.Load(u.Root)
+	if err!=nil||s.Config!=config.Default(){t.Fatalf("reset: %+v %v",s,err)}
+	if got:=post(u.Host,"stop",u.Token,"","","");got!=200||!stopped{t.Fatal("stop failed",got)}
+}
