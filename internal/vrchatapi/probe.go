@@ -37,7 +37,7 @@ func probe(ctx context.Context,apply bool,transport http.RoundTripper)(Result,er
 	req.Header.Set("Accept","application/json")
 	r.Requests=1
 	resp,err:=client.Do(req)
-	if err!=nil{return r,fmt.Errorf("VRChat API connection failed")}
+	if err!=nil{r.State=AuthFailed;return r,fmt.Errorf("VRChat API connection failed")}
 	defer resp.Body.Close()
 	// 応答本体・Cookie・ヘッダーを保存しない。401 だけを期待する。
 	r.HTTPStatus=resp.StatusCode

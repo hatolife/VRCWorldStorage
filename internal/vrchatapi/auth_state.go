@@ -61,7 +61,8 @@ func (f *AuthFlow) ObserveVerification(method string,status int,body []byte) err
 	if !allowed{return fmt.Errorf("two-factor method was not offered")}
 	if status!=http.StatusOK{
 		f.Methods=nil
-		return f.observeStatus(status)
+		if err:=f.observeStatus(status);err!=nil{return err}
+		return fmt.Errorf("two-factor session expired")
 	}
 	var response struct{Verified bool `json:"verified"`}
 	if len(body)>2<<20||json.Unmarshal(body,&response)!=nil{f.State=AuthFailed;f.Methods=nil;return fmt.Errorf("invalid two-factor response")}

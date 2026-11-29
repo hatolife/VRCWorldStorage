@@ -35,3 +35,9 @@ func TestAuthInvalidResponses(t *testing.T){
 	if err:=f.ObserveCurrentUser(200,[]byte("{\"requiresTwoFactorAuth\":[\"totp\",\"emailOtp\",\"totp\",\"unknown\"]}"));err!=nil||len(f.Methods)!=2{t.Fatal(f,err)}
 	if err:=f.ObserveVerification("totp",429,nil);err==nil||f.State!=AuthRateLimited||len(f.Methods)!=0{t.Fatal(f,err)}
 }
+
+func TestVerificationExpired(t *testing.T){
+	var f AuthFlow
+	if err:=f.ObserveCurrentUser(200,[]byte(`{"requiresTwoFactorAuth":["totp"]}`));err!=nil{t.Fatal(err)}
+	if err:=f.ObserveVerification("totp",401,nil);err==nil||f.State!=AuthRequired||len(f.Methods)!=0{t.Fatal(f,err)}
+}
