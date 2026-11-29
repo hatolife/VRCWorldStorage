@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"os"
 	"os/signal"
-	"strings"
 	"time"
 
 	"github.com/hatolife/VRCWorldStorage/internal/app"
+	"github.com/hatolife/VRCWorldStorage/internal/authbroker"
 	"github.com/hatolife/VRCWorldStorage/internal/archive"
 	"github.com/hatolife/VRCWorldStorage/internal/layout"
 	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
@@ -33,7 +33,10 @@ type result struct {
 	Execution officialsync.Execution
 	SyncDeclined bool
 	Snapshot string
-	LoggedOut bool
+	AuthBrokerBuild string
+	AuthBrokerPID int
+	SessionReused bool
+	SessionRetained bool
 	Stopped string
 }
 
@@ -65,52 +68,27 @@ func run()(code int){
 
 // 実認証は本人の端末の対話操作だけで開始する。秘密はログ・引数・ファイルへ出さない。
 func interactive(ctx context.Context,root string,l *diagnostic.Logger,readOnly bool)(r result,retErr error){
-	r.Mode="personal-experiment"
+	r.Mode="broker"
 	r.State=vrchatapi.AuthUnknown
-	if err:=requireConsole();err!=nil{return r,err}
 	in:=bufio.NewReader(os.Stdin)
-	fmt.Fprintln(os.Stderr,"VRChat 認証（本人利用向け試験機能）")
-	fmt.Fprintln(os.Stderr,"VRChat の利用条件上許容されることを確認した場合のみ、本人のアカウントで実行してください。")
-	fmt.Fprintln(os.Stderr,"認証情報は保存しません。実同期は変更対象を表示して明示承認を受けた場合だけ行います。")
-	if readOnly{fmt.Fprintln(os.Stderr,"一括試験では VRChat 側のお気に入りを変更しません。")}
-	fmt.Fprintln(os.Stderr,"初回は公式所属を優先してローカル分類を作成し、次回以降は編集を保持して同期計画を作成します。")
-	fmt.Fprint(os.Stderr,"認証を開始しますか？ [y/N]: ")
-	choice,err:=in.ReadString('\n')
-	if err!=nil{return r,fmt.Errorf("確認入力を読み取れませんでした。")}
-	if !strings.EqualFold(strings.TrimSpace(choice),"y"){r.Cancelled=true;return r,nil}
-	s:=vrchatapi.NewSession()
+	fmt.Fprintln(os.Stderr,"常駐認証プロセスに接続します。認証が必要な場合は、別の認証ウィンドウで操作してください。")
+	s,err:=authbroker.ConnectOrStart(ctx)
+	if err!=nil{return r,err}
 	defer s.Close()
-	s.Report=func(v string){l.Log(diagnostic.Info,"%s",v)}
+	r.AuthBrokerBuild=s.Info.Build
+	r.AuthBrokerPID=s.Info.PID
+	l.Log(diagnostic.Info,"認証プロセス PID=%d build=%s protocol=%d",r.AuthBrokerPID,r.AuthBrokerBuild,authbroker.Protocol)
 	defer func(){
-		r.State=s.State()
-		if s.State()!=vrchatapi.AuthAuthenticated{return}
-		logoutCtx,cancel:=context.WithTimeout(context.Background(),35*time.Second)
-		defer cancel()
-		if err:=s.Logout(logoutCtx);err!=nil{if retErr==nil{retErr=fmt.Errorf("ログアウトに失敗しました: %w",err)};return}
-		r.LoggedOut=true
+		r.State=vrchatapi.AuthState(s.Info.State)
+		r.SessionRetained=r.State==vrchatapi.AuthAuthenticated
 	}()
-	if err:=s.Check(ctx);err!=nil{return r,err}
-	if s.State()!=vrchatapi.AuthRequired{return r,fmt.Errorf("初期認証状態が想定と異なります。")}
-	user,err:=secret(in,"VRChat のユーザー名またはメールアドレス: ")
+	info,err:=s.Ensure(ctx)
 	if err!=nil{return r,err}
-	password,err:=secret(in,"VRChat のパスワード（入力は表示されません）: ")
-	if err!=nil{return r,err}
-	err=s.Login(ctx,user,password)
-	user,password="",""
-	if err!=nil{return r,err}
-	if s.State()==vrchatapi.AuthTwoFactor{
-		fmt.Fprintln(os.Stderr,"二段階認証が必要です。コードの入力内容は表示されません。")
-		method,err:=chooseMethod(in,os.Stderr,s.Methods())
-		if err!=nil{return r,err}
-		if method==""{r.Cancelled=true;return r,nil}
-		code,err:=secret(in,methodLabel(method)+"のコードを入力してください: ")
-		if err!=nil{return r,err}
-		err=s.Verify(ctx,method,code)
-		code=""
-		if err!=nil{return r,err}
-	}
-	if s.State()!=vrchatapi.AuthAuthenticated{return r,fmt.Errorf("認証が完了しませんでした。")}
+	if info.Cancelled{r.Cancelled=true;return r,nil}
+	if info.State!=string(vrchatapi.AuthAuthenticated){return r,fmt.Errorf("認証が完了しませんでした。")}
 	r.Authenticated=true
+	r.SessionReused=info.Reused
+	l.Log(diagnostic.Info,"認証済みセッションを使用します。再利用=%t",r.SessionReused)
 	pending,err:=officialsync.Pending(root)
 	if err!=nil{return r,err}
 	if pending!=nil{

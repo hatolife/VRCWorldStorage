@@ -54,11 +54,14 @@ type worldResult struct{ World vrcx.World; Available bool }
 // 接続単位で同期用の状態を持つ。接続は直列処理し、別ビルドの操作を混在させない。
 func(s *Server)Serve(ctx context.Context,l net.Listener)error{
 	defer l.Close()
-	go func(){<-ctx.Done();l.Close()}()
+	done:=context.AfterFunc(ctx,func(){l.Close()})
+	defer done()
 	for{
 		c,err:=l.Accept()
 		if err!=nil{if ctx.Err()!=nil{return nil};return err}
+		cancel:=context.AfterFunc(ctx,func(){c.Close()})
 		stop:=s.serveConn(ctx,c)
+		cancel()
 		c.Close()
 		if stop{return nil}
 	}
@@ -78,7 +81,7 @@ func(s *Server)serveConn(ctx context.Context,c net.Conn)(stop bool){
 			return false
 		}
 		if !hello&&q.Operation!="hello"{return false}
-		if s.Report!=nil{s.Report(q.Operation)}
+		if s.Report!=nil{switch q.Operation{case "hello","status","ensure","capture","world-detail","bind","read","world","add","delete","stop":s.Report(q.Operation)}}
 		call,cancel:=context.WithTimeout(ctx,45*time.Minute)
 		var data any
 		var err error

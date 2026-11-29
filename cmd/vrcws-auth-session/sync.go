@@ -12,7 +12,7 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
 	"github.com/hatolife/VRCWorldStorage/internal/remote"
 	"github.com/hatolife/VRCWorldStorage/internal/syncplan"
-	"github.com/hatolife/VRCWorldStorage/internal/vrchatapi"
+	"github.com/hatolife/VRCWorldStorage/internal/authbroker"
 )
 
 func showPlan(root string,p syncplan.Plan){
@@ -33,7 +33,7 @@ func confirmSync(in *bufio.Reader)(bool,error){
 	return strings.EqualFold(strings.TrimSpace(line),"y"),nil
 }
 
-func offerSync(ctx context.Context,root string,s *vrchatapi.Session,in *bufio.Reader,l *diagnostic.Logger,path string)(r officialsync.Execution,declined bool,err error){
+func offerSync(ctx context.Context,root string,s *authbroker.Client,in *bufio.Reader,l *diagnostic.Logger,path string)(r officialsync.Execution,declined bool,err error){
 	p,err:=officialsync.LoadPlan(path)
 	if err!=nil{return r,false,err}
 	showPlan(root,p)
@@ -43,13 +43,12 @@ func offerSync(ctx context.Context,root string,s *vrchatapi.Session,in *bufio.Re
 	}
 	approved,err:=confirmSync(in)
 	if err!=nil||!approved{return r,!approved,err}
-	client,err:=vrchatapi.NewSyncClient(s,p.Remote.Account,true)
-	if err!=nil{return r,false,err}
-	r,err=officialsync.Apply(ctx,root,client,p,true,func(v string){l.Log(diagnostic.Info,"%s",v)})
+	if err:=s.Bind(ctx,p.Remote.Account,true);err!=nil{return r,false,err}
+	r,err=officialsync.Apply(ctx,root,s,p,true,func(v string){l.Log(diagnostic.Info,"%s",v)})
 	return r,false,err
 }
 
-func resumeSync(ctx context.Context,root string,s *vrchatapi.Session,in *bufio.Reader,l *diagnostic.Logger,j syncplan.Journal)(r officialsync.Execution,declined bool,err error){
+func resumeSync(ctx context.Context,root string,s *authbroker.Client,in *bufio.Reader,l *diagnostic.Logger,j syncplan.Journal)(r officialsync.Execution,declined bool,err error){
 	fmt.Fprintf(os.Stderr,"中断された同期記録があります。確定済み=%d / %d、未確定操作=%t\n",j.Next,len(j.Plan.Operations),j.Pending)
 	showPlan(root,j.Plan)
 	fmt.Fprintln(os.Stderr,"復元先（元の所属。登録 ID や登録順の復元ではありません）:")
@@ -68,9 +67,8 @@ func resumeSync(ctx context.Context,root string,s *vrchatapi.Session,in *bufio.R
 		if choice!="1"&&choice!="2"{fmt.Fprintln(os.Stderr,"選択できない番号です。");continue}
 		approved,err:=confirmSync(in)
 		if err!=nil||!approved{return r,!approved,err}
-		client,err:=vrchatapi.NewSyncClient(s,j.Original.Account,true)
-		if err!=nil{return r,false,err}
-		r,err=officialsync.Continue(ctx,root,client,j,choice=="2",true,func(v string){l.Log(diagnostic.Info,"%s",v)})
+		if err:=s.Bind(ctx,j.Original.Account,true);err!=nil{return r,false,err}
+		r,err=officialsync.Continue(ctx,root,s,j,choice=="2",true,func(v string){l.Log(diagnostic.Info,"%s",v)})
 		return r,false,err
 	}
 }

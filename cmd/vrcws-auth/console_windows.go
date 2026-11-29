@@ -29,3 +29,13 @@ func secret(in *bufio.Reader,prompt string)(string,error){
 	if err!=nil{return "",fmt.Errorf("認証情報の入力を読み取れませんでした。")}
 	return strings.TrimRight(line,"\r\n"),nil
 }
+
+// 新しいコンソールを持つ子プロセスでも、親の標準入出力を継承しない。
+func attachConsole()error{
+	in,err:=os.OpenFile("CONIN$",os.O_RDWR,0)
+	if err!=nil{return fmt.Errorf("認証用コンソールを開けません: %w",err)}
+	out,err:=os.OpenFile("CONOUT$",os.O_WRONLY,0)
+	if err!=nil{in.Close();return fmt.Errorf("認証用コンソールを開けません: %w",err)}
+	os.Stdin,os.Stdout,os.Stderr=in,out,out
+	return requireConsole()
+}

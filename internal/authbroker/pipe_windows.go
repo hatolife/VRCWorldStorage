@@ -3,6 +3,8 @@ package authbroker
 import (
 	"context"
 	"fmt"
+	"errors"
+	"github.com/hatolife/VRCWorldStorage/internal/buildinfo"
 	"net"
 	"os"
 	"os/exec"
@@ -37,7 +39,8 @@ func ConnectOrStart(ctx context.Context)(*Client,error){
 	short,cancel:=context.WithTimeout(ctx,2*time.Second)
 	c,err:=dial(short)
 	cancel()
-	if err==nil{return NewClient(ctx,c,"")}
+	if err==nil{return NewClient(ctx,c,buildinfo.String())}
+	if !errors.Is(err,windows.ERROR_FILE_NOT_FOUND)&&!os.IsNotExist(err){return nil,fmt.Errorf("既存の認証プロセスに接続できません: %w",err)}
 	exe,err:=os.Executable()
 	if err!=nil{return nil,err}
 	cmd:=exec.Command(filepath.Join(filepath.Dir(exe),"vrcws-auth.exe"),"serve")
@@ -50,7 +53,7 @@ func ConnectOrStart(ctx context.Context)(*Client,error){
 		try,stop:=context.WithTimeout(ready,time.Second)
 		c,err:=dial(try)
 		stop()
-		if err==nil{return NewClient(ctx,c,"")}
+		if err==nil{return NewClient(ctx,c,buildinfo.String())}
 		select{case <-ready.Done():return nil,fmt.Errorf("認証プロセスに接続できませんでした。");case <-time.After(200*time.Millisecond):}
 	}
 }
