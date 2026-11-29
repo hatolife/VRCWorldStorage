@@ -47,3 +47,18 @@ func TestCheckpointStopsAbnormal(t *testing.T){
 	if _,err:=Restore(root,"current",true);err!=nil{t.Fatal(err)}
 	if _,err:=os.Stat(p);err!=nil{t.Fatal(err)}
 }
+
+
+func TestRestoreMissingDirectory(t *testing.T){
+	root:=fixture(t)
+	p,err:=Add(root,"category",a,"first")
+	if err!=nil{t.Fatal(err)}
+	if _,err:=Checkpoint(root,time.Now(),false);err!=nil{t.Fatal(err)}
+	if err:=os.RemoveAll(filepath.Join(root,"favorites","Local"));err!=nil{t.Fatal(err)}
+	if _,err:=Scan(root);err==nil{t.Fatal("missing area accepted")}
+	if _,err:=Restore(root,"current",false);err!=nil{t.Fatal(err)}
+	if _,err:=os.Stat(p);!os.IsNotExist(err){t.Fatal("preview wrote files")}
+	if _,err:=Restore(root,"current",true);err!=nil{t.Fatal(err)}
+	if _,err:=os.Stat(p);err!=nil{t.Fatal(err)}
+	if _,err:=Scan(root);err!=nil{t.Fatal(err)}
+}

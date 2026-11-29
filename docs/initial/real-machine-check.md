@@ -12,7 +12,7 @@ GitHub Releases の最新の成功済み開発 ZIP を新規フォルダへ展�
 | 4 | 原本フォルダを 07、08 の BAT に順にドロップ | 原本検証成功、data/worlds/<id>/world.json が生成。欠落キャッシュは明示される。 |
 | 5 | 10 - favorites.bat import-plan SNAPSHOT | digest、diff、conflicts を確認。conflicts があれば適用しない。 |
 | 6 | 10 - favorites.bat import-apply SNAPSHOT DIGEST | Local/Imported 以下に .url が生成。既存の他領域やメモは維持。 |
-| 7 | 09 - image.bat save WORLD_ID thumbnail IMAGE、続いて icon WORLD_ID | PNG/JPEG 原本、記録、ICO が生成。同一画像は再実行可能。 |
+| 7 | 09 - image.bat save WORLD_ID thumbnail IMAGE、続いて icon WORLD_ID | PNG/JPEG 原本、記録、ICO が生成。同一画像は再実行可能。10 - favorites.bat repair-icons --apply で既存参照のアイコンを更新。 |
 | 8 | 10 - favorites.bat checkpoint、Explorer で .url を別の Local カテゴリへ移動し、10 - favorites.bat diff | 移動が差分として検出される。コピーによる重複は scan が拒否する。 |
 | 9 | 10 - favorites.bat restore current、続いて restore current --apply | プレビューは無変更。適用時は退避を作成し、元の分類に戻る。 |
 | 10 | 11 - mock.bat | 新規の data/mock-runs 以下だけに合成原本・分類・ジャーナルが生成。Verified、Recovered が true、Worlds=2、Operations=4。実アカウントに接続しない。 |
@@ -23,4 +23,4 @@ BAT に引数を渡す操作は cmd.exe から実行し、パスは二重引用�
 
 成功・失敗した番号、Windows 版、VRCX/VRCX-0 版、build-info.json の identifier、コマンドと終了コード、期待結果との差を記録する。data/logs/<run-id>/ のディスパッチャと個別 EXE のログを確認し、必要箇所を抽出する。必要に応じて `_app\vrcws.exe --log-level debug --file-log-level trace COMMAND` で再現する。実 DB、設定原本、個人メモ、ワールド一覧、認証情報、Cookie、トークンを送らない。ログに含まれるユーザー名・絶対パス・ワールド ID などは共有前にマスクする。
 
-異常時は削除・再取り込みを繰り返さず、原本と data/recovery を保全する。復元前に全ツールを停止し、残留ロックを確認する。構造が不正ならエラーの原因を解消してから復元する。物理電源断による耐久性、Explorer の実表示、実サービスの認証・読み書きはこの手順の自動試験対象外。
+異常時は削除・再取り込みを繰り返さず、原本と data/recovery を保全する。復元前に全ツールを停止し、残留ロックを確認する。分類ディレクトリの欠落は正常世代から復元できる。重複や不正 URL などは原因を解消してから復元する。物理電源断による耐久性、Explorer の実表示、実サービスの認証・読み書きはこの手順の自動試験対象外。

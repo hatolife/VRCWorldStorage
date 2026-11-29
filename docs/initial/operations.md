@@ -58,7 +58,7 @@ _app\vrcws.exe favorites restore previous
 _app\vrcws.exe favorites restore previous --apply
 ```
 
-正常分類の current/previous/daily は data/recovery/favorites/generations.json に一括保存する。JST の日付で daily を更新する。50 件以上、10 件以上かつ 25% 以上、全消失、ディレクトリ消失、グループ対応の変更は警告。警告時は diff を確認してから --allow-large を使う。restore は current/previous/daily のプレビューが既定で、--apply 時に分類を変更する。適用前の全参照バイトは before-restore/ に退避する。個人メモを含むディレクトリは残す。不正な現在構造・異なるグループ対応・名前衝突では停止する。復元時には生成可能な現在の ICO を使用する。復元は複数ファイルの一括トランザクションではない。
+正常分類の current/previous/daily は data/recovery/favorites/generations.json に一括保存する。JST の日付で daily を更新する。50 件以上、10 件以上かつ 25% 以上、全消失、ディレクトリ消失、グループ対応の変更は警告。警告時は diff を確認してから --allow-large を使う。restore は current/previous/daily のプレビューが既定で、--apply 時に分類を変更する。適用前の全参照バイトは before-restore/ に退避する。個人メモを含むディレクトリは残す。欠落した Local/・VRChat/ や分類ディレクトリは正常世代から復元できる。それ以外の不正構造（重複・不正 URL 等）・異なるグループ対応・名前衝突では停止する。復元時には生成可能な現在の ICO を使用する。復元は複数ファイルの一括トランザクションではない。
 
 ## 補助原本の分類取り込み（C06）
 

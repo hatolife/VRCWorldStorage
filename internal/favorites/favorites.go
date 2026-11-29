@@ -121,7 +121,10 @@ func groups(root string)([]Group,error){
 }
 
 // 二領域全体を検証し、未知ファイルは変更しない。
-func Scan(root string)(State,error){
+func Scan(root string)(State,error){return scan(root,false)}
+
+// 復元時だけ欠落ディレクトリを許容し、その他の不正構造は拒否する。
+func scan(root string,allowMissing bool)(State,error){
 	state:=State{Directories:[]string{},Entries:[]Entry{}}
 	var err error
 	state.Groups,err=groups(root)
@@ -134,7 +137,7 @@ func Scan(root string)(State,error){
 	folded:=map[string]string{}
 	for _,area:=range []string{"VRChat","Local"}{
 		start:=filepath.Join(base,area)
-		if err:=safepath.Check(start);err!=nil{return state,err}
+		if err:=safepath.Check(start);err!=nil{if allowMissing&&os.IsNotExist(err){continue};return state,err}
 		info,err:=os.Lstat(start)
 		if err!=nil||!info.IsDir(){return state,fmt.Errorf("missing area %s",area)}
 		err=filepath.WalkDir(start,func(path string,e os.DirEntry,err error)error{
@@ -172,7 +175,7 @@ func Scan(root string)(State,error){
 		})
 		if err!=nil{return state,err}
 	}
-	for p,found:=range mapped{if !found{return state,fmt.Errorf("missing remote group: %q",p)}}
+	for p,found:=range mapped{if !found&&!allowMissing{return state,fmt.Errorf("missing remote group: %q",p)}}
 	sort.Strings(state.Directories)
 	sort.Slice(state.Entries,func(i,j int)bool{return state.Entries[i].ID<state.Entries[j].ID})
 	return state,nil

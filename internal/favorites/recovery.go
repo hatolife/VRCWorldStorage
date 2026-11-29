@@ -194,7 +194,7 @@ func Restore(root,which string,apply bool)(RestoreResult,error){
 	unlock,err:=lockEdit(root)
 	if err!=nil{return r,err}
 	defer unlock()
-	current,err:=Scan(root)
+	current,err:=scan(root,true)
 	if err!=nil{return r,fmt.Errorf("repair invalid current structure before restore: %w",err)}
 	g,_,err:=LoadGenerations(root)
 	if err!=nil{return r,err}
@@ -254,7 +254,7 @@ func applyState(root string,current,target State,apply bool)(RestoreResult,error
 	if err!=nil{return r,err}
 	if err:=writeAtomic(filepath.Join(backup,"backup.json"),b,nil);err!=nil{return r,err}
 	// 退避後に再走査し、非協調編集があれば変更前に停止する。
-	check,err:=Scan(root)
+	check,err:=scan(root,true)
 	if err!=nil||!reflect.DeepEqual(check,current){return r,fmt.Errorf("favorites changed before restore")}
 	for p,want:=range remove{
 		got,err:=readSmall(full(p),64<<10)
