@@ -8,18 +8,21 @@ import (
 	"strings"
 
 	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
+	"github.com/hatolife/VRCWorldStorage/internal/archive"
 	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
 	"github.com/hatolife/VRCWorldStorage/internal/remote"
 	"github.com/hatolife/VRCWorldStorage/internal/syncplan"
 	"github.com/hatolife/VRCWorldStorage/internal/vrchatapi"
 )
 
-func showPlan(p syncplan.Plan){
+func showPlan(root string,p syncplan.Plan){
+	names:=map[string]string{}
+	if worlds,err:=archive.List(root);err==nil{for _,w:=range worlds{if w.Latest!=nil&&w.Latest.Info.Name!=nil{names[w.ID]=*w.Latest.Info.Name}}}
 	fmt.Fprintln(os.Stderr,"VRChat 側の変更予定:")
 	for i,op:=range p.Operations{
 		kind:="追加"
 		if op.Kind=="delete"{kind="解除"}
-		fmt.Fprintf(os.Stderr,"  %d. %s: %s → %s\n",i+1,kind,op.World,op.Group)
+		fmt.Fprintf(os.Stderr,"  %d. %s: %q [%s] グループ=%s\n",i+1,kind,names[op.World],op.World,op.Group)
 	}
 }
 
@@ -33,7 +36,7 @@ func confirmSync(in *bufio.Reader)(bool,error){
 func offerSync(ctx context.Context,root string,s *vrchatapi.Session,in *bufio.Reader,l *diagnostic.Logger,path string)(r officialsync.Execution,declined bool,err error){
 	p,err:=officialsync.LoadPlan(path)
 	if err!=nil{return r,false,err}
-	showPlan(p)
+	showPlan(root,p)
 	if !officialsync.SmallPlan(p){
 		fmt.Fprintln(os.Stderr,"初期試験の上限は一ワールド・最大二操作です。計画だけを保存しました。")
 		return r,true,nil
@@ -48,7 +51,7 @@ func offerSync(ctx context.Context,root string,s *vrchatapi.Session,in *bufio.Re
 
 func resumeSync(ctx context.Context,root string,s *vrchatapi.Session,in *bufio.Reader,l *diagnostic.Logger,j syncplan.Journal)(r officialsync.Execution,declined bool,err error){
 	fmt.Fprintf(os.Stderr,"中断された同期記録があります。確定済み=%d / %d、未確定操作=%t\n",j.Next,len(j.Plan.Operations),j.Pending)
-	showPlan(j.Plan)
+	showPlan(root,j.Plan)
 	fmt.Fprintln(os.Stderr,"復元先（元の所属。登録 ID や登録順の復元ではありません）:")
 	target:=remote.Membership(j.Original)
 	for _,id:=range syncplan.Affected(j.Original,j.Plan.Desired){fmt.Fprintf(os.Stderr,"  %s: %s\n",id,target[id])}

@@ -31,7 +31,7 @@ func NewHTTP(base string)(*HTTP,error){
 }
 
 type StatusError struct{Code int;RetryAfter string}
-func(e StatusError)Error()string{return fmt.Sprintf("mock HTTP status %d",e.Code)}
+func(e StatusError)Error()string{return fmt.Sprintf("HTTP status %d",e.Code)}
 
 func(h *HTTP)request(ctx context.Context,method,path string,body,out any)error{
 	var input io.Reader

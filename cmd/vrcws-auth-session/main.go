@@ -73,7 +73,7 @@ func interactive(ctx context.Context,root string,l *diagnostic.Logger,readOnly b
 	fmt.Fprintln(os.Stderr,"VRChat の利用条件上許容されることを確認した場合のみ、本人のアカウントで実行してください。")
 	fmt.Fprintln(os.Stderr,"認証情報は保存しません。実同期は変更対象を表示して明示承認を受けた場合だけ行います。")
 	if readOnly{fmt.Fprintln(os.Stderr,"一括試験では VRChat 側のお気に入りを変更しません。")}
-	fmt.Fprintln(os.Stderr,"初回は公式所属を優先してローカル分類を作成し、次回以降は編集を保持して同期計画だけを作成します。")
+	fmt.Fprintln(os.Stderr,"初回は公式所属を優先してローカル分類を作成し、次回以降は編集を保持して同期計画を作成します。")
 	fmt.Fprint(os.Stderr,"認証を開始しますか？ [y/N]: ")
 	choice,err:=in.ReadString('\n')
 	if err!=nil{return r,fmt.Errorf("確認入力を読み取れませんでした。")}

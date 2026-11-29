@@ -475,6 +475,8 @@ func (s *suite) apiProbe()(string,error){
 
 // 認証情報は子の対話コンソールで入力する。親は状態と件数だけを検証する。
 func (s *suite) authSession()(string,error){
+	if err:=officialsync.Check(context.Background(),s.synthetic,false);err!=nil{return "合成同期・再開",err}
+	if err:=officialsync.Check(context.Background(),s.synthetic,true);err!=nil{return "合成同期・復元",err}
 	args:=[]string{"auth-session","--read-only"}
 	if s.fetchImages{
 		if s.thumbnailFailed{return "live authentication not attempted after image failure",errSkip}
@@ -482,13 +484,14 @@ func (s *suite) authSession()(string,error){
 		args=append(args,"--apply")
 	}
 	b,err:=s.command("16",s.library,args...)
-	var r struct{Mode,State,Snapshot,Stopped string;Authenticated,Cancelled,LoggedOut bool;Groups,Favorites,WorldDetails,Unavailable int;Sync officialsync.Result}
+	var r struct{Mode,State,Snapshot,Stopped string;Authenticated,Cancelled,LoggedOut bool;Groups,Favorites,WorldDetails,Unavailable int;Sync officialsync.Result;Execution officialsync.Execution}
 	if parseErr:=json.Unmarshal(b,&r);parseErr!=nil{if err!=nil{return "",err};return "",parseErr}
 	if err!=nil{return r.Stopped,err}
 	if r.Stopped!=""{return r.Stopped,fmt.Errorf("認証処理が停止しました。")}
+	if r.Execution.Complete||r.Execution.Journal!=""{return "",fmt.Errorf("一括試験で実同期が実行されました。")}
 	if !s.fetchImages{
 		if r.Mode!="offline"||r.Authenticated||r.Snapshot!=""{return "",fmt.Errorf("unexpected live authentication")}
-		return "offline; authentication protocol tested in CI",nil
+		return "合成同期・再開・復元成功。認証通信はオフライン",nil
 	}
 	if r.Cancelled{return "本人認証が中止されました。",errSkip}
 	if !r.Authenticated||!r.LoggedOut||r.State!="authenticated"||r.Snapshot==""{return "",fmt.Errorf("authentication did not complete")}
@@ -498,5 +501,5 @@ func (s *suite) authSession()(string,error){
 	if err!=nil{return "",err}
 	if len(snap.State.Groups)!=r.Groups||len(snap.State.Favorites)!=r.Favorites||len(snap.Worlds)!=r.WorldDetails||len(snap.Unavailable)!=r.Unavailable{return "",fmt.Errorf("公式原本の件数が一致しません。")}
 	if err:=s.verifyOfficial(snap,r.Sync);err!=nil{return "",err}
-	return fmt.Sprintf("認証成功、グループ=%d お気に入り=%d 詳細=%d 取得不可=%d、原本検証・公式分類・同期基準・初期計画・ログアウト完了",r.Groups,r.Favorites,r.WorldDetails,r.Unavailable),nil
+	return fmt.Sprintf("認証成功、グループ=%d お気に入り=%d 詳細=%d 取得不可=%d、原本検証・公式分類・同期基準・初期計画・ログアウト・合成同期復旧完了",r.Groups,r.Favorites,r.WorldDetails,r.Unavailable),nil
 }
