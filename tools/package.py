@@ -52,7 +52,7 @@ def copy_licenses(repo, app, env):
 				name = path.name.upper()
 				if path.is_file() and name.startswith(("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "PATENTS", "AUTHORS")):
 					files.add(path)
-		if not files:
+		if not any(p.name.upper().startswith(("LICENSE", "LICENCE", "COPYING")) for p in files):
 			raise RuntimeError(f"No license found: {key}")
 		notice.append(key)
 		for path in sorted(files):
@@ -90,9 +90,10 @@ def main():
 		(root / "01 - doctor.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." doctor\r\nexit /b %errorlevel%\r\n')
 		(root / "02 - config-init.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." config init\r\nexit /b %errorlevel%\r\n')
 		(root / "03 - config-ui.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." config ui\r\nexit /b %errorlevel%\r\n')
-		for number, command, arguments in ((4, "vrcx-export", "%*"), (5, "vrcx0-export", "--db %*"), (6, "raw-reuse", "%*"), (7, "raw", "verify %*"), (8, "archive-import", "%*")):
+		for number, command, arguments in ((4, "vrcx-export", "%*"), (6, "raw-reuse", "%*"), (7, "raw", "verify %*"), (8, "archive-import", "%*")):
 			bat = f'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." {command} {arguments}\r\nexit /b %errorlevel%\r\n'
 			(root / f"{number:02} - {command}.bat").write_bytes(bat.encode("ascii"))
+		(root / "05 - vrcx0-export.bat").write_bytes(b'@echo off\r\nif "%~1"=="" (\r\n  "%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export\r\n) else (\r\n  "%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export --db "%~1"\r\n)\r\nexit /b %errorlevel%\r\n')
 		shutil.copy2(repo / "docs" / "initial" / "operations.md", root / "USAGE.md")
 		with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as z:
 			for path in sorted(root.rglob("*")):

@@ -1,0 +1,3 @@
+# Go module metadata must retain LF on Windows as well.
+go.mod text eol=lf
+go.sum text eol=lf
