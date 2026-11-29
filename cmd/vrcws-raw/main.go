@@ -1,0 +1,34 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"time"
+
+	"github.com/hatolife/VRCWorldStorage/internal/app"
+	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
+	"github.com/hatolife/VRCWorldStorage/internal/raw"
+)
+
+func main() { os.Exit(run()) }
+
+// 原本の検証を独立して実行する。
+func run() (code int) {
+	exe,err := os.Executable()
+	if err != nil { fmt.Fprintln(os.Stderr,err); return 1 }
+	c,args,err := app.Parse(os.Args[1:],exe)
+	if err != nil { fmt.Fprintln(os.Stderr,err); return 2 }
+	if len(args) != 2 || args[0] != "verify" { fmt.Fprintln(os.Stderr,"Usage: vrcws-raw verify SNAPSHOT_DIRECTORY"); return 2 }
+	l,err := c.Logger("vrcws-raw",os.Stderr)
+	if err != nil { fmt.Fprintln(os.Stderr,"WARN:",err) }
+	if l == nil { return 1 }
+	start := time.Now()
+	defer func(){ l.Log(diagnostic.Info,"exit=%d elapsed=%s",code,time.Since(start)); if err := l.Close(); err != nil { fmt.Fprintln(os.Stderr,err) } }()
+	l.Log(diagnostic.Info,"verifying raw snapshot")
+	m,err := raw.Verify(args[1])
+	if err != nil { l.Log(diagnostic.Error,"verify failed: %v",err); return 1 }
+	l.Log(diagnostic.Debug,"source=%s snapshot=%s files=%d",m.Source,m.SnapshotID,len(m.Files))
+	if err := json.NewEncoder(os.Stdout).Encode(m); err != nil { l.Log(diagnostic.Error,"output failed: %v",err); return 1 }
+	return 0
+}
