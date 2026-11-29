@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import zipfile
@@ -96,7 +97,7 @@ def main():
 		(root / "01 - doctor.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." doctor\r\nexit /b %errorlevel%\r\n')
 		(root / "02 - config-init.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." config init\r\nexit /b %errorlevel%\r\n')
 		(root / "03 - config-ui.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." config ui\r\nexit /b %errorlevel%\r\n')
-		for number, command, arguments in ((4, "vrcx-export", "%*"), (6, "raw-reuse", "%*"), (7, "raw", "verify %*"), (8, "archive-import", "%*")):
+		for number, command, arguments in ((4, "vrcx-export", "%*"), (6, "raw-reuse", "%*"), (7, "raw", "verify %*"), (8, "archive-import", "%*"), (9, "image", "%*"), (10, "favorites", "%*"), (11, "mock", "demo")):
 			bat = f'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." {command} {arguments}\r\nexit /b %errorlevel%\r\n'
 			(root / f"{number:02} - {command}.bat").write_bytes(bat.encode("ascii"))
 		(root / "05 - vrcx0-export.bat").write_bytes(b'@echo off\r\nif "%~1"=="" (\r\n  "%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export\r\n) else (\r\n  "%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export --db "%~1"\r\n)\r\nexit /b %errorlevel%\r\n')
@@ -126,6 +127,44 @@ def main():
 			if not (root / "data" / "config.json").is_file():
 				raise RuntimeError("BAT did not initialize configuration")
 			print("Extracted ZIP BAT smoke test passed")
+			# 実際の配布 EXE を使用し、合成 DB から分類復元まで試験する。
+			exe = root / "_app" / "vrcws.exe"
+			def run(*args):
+				p = subprocess.run([str(exe), "--root", str(root), *args], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120)
+				if p.returncode:
+					raise RuntimeError(f"{args}: {p.stderr}")
+				return json.loads(p.stdout)
+			db = Path(tmp) / "合成 DB.sqlite3"
+			id1 = "wrld_00000000-0000-0000-0000-000000000001"
+			with sqlite3.connect(db) as conn:
+				conn.executescript("""
+				CREATE TABLE favorite_world(id INTEGER PRIMARY KEY,created_at TEXT,world_id TEXT,group_name TEXT);
+				CREATE TABLE cache_world(id TEXT PRIMARY KEY,added_at TEXT,author_id TEXT,author_name TEXT,created_at TEXT,description TEXT,image_url TEXT,name TEXT,release_status TEXT,thumbnail_image_url TEXT,updated_at TEXT,version INTEGER);
+				""")
+				conn.execute("INSERT INTO favorite_world VALUES(1,NULL,?,?)", (id1, "景観"))
+				conn.execute("INSERT INTO cache_world(id,name) VALUES(?,?)", (id1, "星空"))
+			before = db.read_bytes()
+			snapshot = run("vrcx-export", "--db", str(db))["path"]
+			run("raw", "verify", snapshot)
+			assert run("archive-import", snapshot)["created"] == 1
+			plan = run("favorites", "import-plan", snapshot)
+			run("favorites", "import-apply", snapshot, plan["digest"])
+			assert len(run("favorites", "scan")["entries"]) == 1
+			shortcut = next((root / "favorites" / "Local").rglob("*.url"))
+			shortcut.unlink()
+			assert run("favorites", "diff")["warning"]
+			run("favorites", "restore", "current")
+			assert not shortcut.exists()
+			run("favorites", "restore", "current", "--apply")
+			assert shortcut.is_file()
+			assert db.read_bytes() == before
+			# BAT から隔離された模擬通信・同期・故障復旧を実行する。
+			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "11 - mock.bat")], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120, check=True)
+			result = json.loads(p.stdout)
+			assert result["Verified"] and result["Recovered"] and result["Worlds"] == 2 and result["Operations"] == 4
+			assert (Path(result["Root"]) / "data" / "sync" / "mock-journal.json").is_file()
+			assert len(run("favorites", "scan")["entries"]) == 1
+			print("Extracted ZIP end-to-end offline and mock workflow passed")
 	print(target)
 
 

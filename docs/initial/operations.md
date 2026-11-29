@@ -22,7 +22,7 @@ _app\vrcws.exe raw verify "data\raw\vrcx\<snapshot-id>"
 _app\vrcws.exe archive-import "data\raw\vrcx\<snapshot-id>"
 ```
 
-取得・再利用は原本フォルダのパスを stdout に JSON で返す。検証・取り込みにはそのパスを指定する。ファイルは data/worlds/<world-id>/world.json に保存する。お気に入りフォルダの編集・生成、画像保存、公式同期は未実装。
+取得・再利用は原本フォルダのパスを stdout に JSON で返す。検証・取り込みにはそのパスを指定する。ファイルは data/worlds/<world-id>/world.json に保存する。お気に入り分類と画像の操作は以下を参照。実サービスへの接続は無効。
 
 診断は stderr と data/logs/<run-id>/ に保存する。設定でレベルを個別に変更可能。成功は 0、失敗は非 0。異常終了で .lock が残った場合は他の実行がないことを確認してから該当ロックを手動削除し、再実行する。.staging-* は原本候補にならない。保存済み原本・world.json は削除しない。Windows の新規確定は置換禁止の MoveFile を使用する。既存ファイルの置換では直前の再検証を行うが、非協調の外部編集との競合を完全には排除できない。作業中に外部ツールで同じファイルを変更しない。
 
@@ -46,7 +46,7 @@ _app\vrcws.exe favorites add "景観/自然" WORLD_ID "ワールド名"
 _app\vrcws.exe favorites scan
 ```
 
-初期化済みの Local/ に新規参照を作成する。ID は既存の world.json と対応し、同一 ID が全領域にない場合だけ生成する。カテゴリは / 区切り、空文字は Local 直下。走査は VRChat/ と Local/ を対象とし、groups.json にない VRChat グループや欠落、リンク、不正 URL、重複を拒否する。通常ファイルは変更しない。生成時に ICO が存在する場合は絶対パスを記録する。復元、公式同期は未実装。
+初期化済みの Local/ に新規参照を作成する。ID は既存の world.json と対応し、同一 ID が全領域にない場合だけ生成する。カテゴリは / 区切り、空文字は Local 直下。走査は VRChat/ と Local/ を対象とし、groups.json にない VRChat グループや欠落、リンク、不正 URL、重複を拒否する。通常ファイルは変更しない。生成時に ICO が存在する場合は絶対パスを記録する。復元は以下を参照。実サービスへの同期は無効。
 
 ## 正常分類の確定と復元（C05）
 
@@ -69,3 +69,11 @@ _app\vrcws.exe favorites import-apply SNAPSHOT_DIRECTORY DIGEST
 ```
 
 DIGEST は計画 JSON の digest。明示した VRCX/VRCX-0 の原本を Local/Imported/<source>/ 以下に限定して反映する。取得元グループ名は Windows 安全名とハッシュで識別する。同一 ID が VRChat/ にあれば補助分類を作らない。他の Local 分類・別取得元・複数原本グループ間の競合は停止する。対象範囲の既存参照のみ変更する。メモや空ディレクトリは残す。大規模変更は --allow-large が必要。公式原本の取り込みは未実装。
+
+## 模擬同期の一括試験
+
+```bat
+_app\vrcws.exe mock demo
+```
+
+11 - mock.bat も同じ操作を行う。実アカウント、実 API、現在の管理用分類に触れない。合成データの原本取得・画像・分類・容量満杯の二群交換・応答喪失・失敗注入・再開・復旧を検証し、data/mock-runs/demo-* に結果を残す。09 - image.bat と 10 - favorites.bat は対応 EXE への引数委譲。実機確認は [real-machine-check.md](real-machine-check.md) を参照。
