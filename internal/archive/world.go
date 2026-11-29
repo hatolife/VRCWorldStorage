@@ -38,6 +38,9 @@ type World struct {
 	FavoriteGroups []string `json:"lastObservedGroups"`
 	FavoritedAt *string `json:"lastObservedFavoritedAt,omitempty"`
 	FavoriteSource Provenance `json:"favoriteSource"`
+	LatestFieldSources map[string]Provenance `json:"latestFieldSources,omitempty"`
+	LastKnownFavoritedAt *string `json:"lastKnownFavoritedAt,omitempty"`
+	LastKnownFavoriteSource *Provenance `json:"lastKnownFavoriteSource,omitempty"`
 }
 
 type Result struct {
@@ -60,9 +63,23 @@ func read(path,id string)(World,error){
 	d.DisallowUnknownFields()
 	if err:=d.Decode(&w);err!=nil{return w,err}
 	if err:=d.Decode(new(any));err!=io.EOF{return w,fmt.Errorf("trailing world data")}
-	if w.SchemaVersion!=1||w.ID!=id||!w.EverFavorite||w.FirstSeen.IsZero()||w.LastSeen.Before(w.FirstSeen)||w.FavoriteSource.AcquiredAt.IsZero(){return w,fmt.Errorf("invalid world record")}
+	if w.SchemaVersion!=2||w.ID!=id||!w.EverFavorite||w.FirstSeen.IsZero()||w.LastSeen.Before(w.FirstSeen)||w.FavoriteSource.AcquiredAt.IsZero(){return w,fmt.Errorf("invalid world record")}
 	if (w.First==nil)!=(w.Latest==nil){return w,fmt.Errorf("invalid observation state")}
 	if w.First!=nil&&(!w.First.Info.CacheFound||!w.Latest.Info.CacheFound||w.First.Provenance.AcquiredAt.IsZero()||w.Latest.Provenance.AcquiredAt.IsZero()){return w,fmt.Errorf("invalid observation")}
+	if (w.LastKnownFavoritedAt==nil)!=(w.LastKnownFavoriteSource==nil){return w,fmt.Errorf("invalid favorite source")}
+	if w.Latest!=nil{
+		if _,ok:=w.LatestFieldSources["cachedAt"];ok!=(w.Latest.Info.CachedAt!=nil){return w,fmt.Errorf("missing field source")}
+		if _,ok:=w.LatestFieldSources["name"];ok!=(w.Latest.Info.Name!=nil){return w,fmt.Errorf("missing field source")}
+		if _,ok:=w.LatestFieldSources["authorId"];ok!=(w.Latest.Info.AuthorID!=nil){return w,fmt.Errorf("missing field source")}
+		if _,ok:=w.LatestFieldSources["authorName"];ok!=(w.Latest.Info.AuthorName!=nil){return w,fmt.Errorf("missing field source")}
+		if _,ok:=w.LatestFieldSources["description"];ok!=(w.Latest.Info.Description!=nil){return w,fmt.Errorf("missing field source")}
+		if _,ok:=w.LatestFieldSources["imageUrl"];ok!=(w.Latest.Info.ImageURL!=nil){return w,fmt.Errorf("missing field source")}
+		if _,ok:=w.LatestFieldSources["thumbnailImageUrl"];ok!=(w.Latest.Info.ThumbnailImageURL!=nil){return w,fmt.Errorf("missing field source")}
+		if _,ok:=w.LatestFieldSources["releaseStatus"];ok!=(w.Latest.Info.ReleaseStatus!=nil){return w,fmt.Errorf("missing field source")}
+		if _,ok:=w.LatestFieldSources["createdAt"];ok!=(w.Latest.Info.CreatedAt!=nil){return w,fmt.Errorf("missing field source")}
+		if _,ok:=w.LatestFieldSources["updatedAt"];ok!=(w.Latest.Info.UpdatedAt!=nil){return w,fmt.Errorf("missing field source")}
+		if _,ok:=w.LatestFieldSources["version"];ok!=(w.Latest.Info.Version!=nil){return w,fmt.Errorf("missing field source")}
+	}
 	return w,nil
 }
 
@@ -85,7 +102,7 @@ func merge(old,next vrcx.World)vrcx.World{
 func ensureDir(path string)error{return safepath.EnsureDir(path)}
 
 // 既存メモや画像には触れず、ワールド情報だけを置換する。
-func write(path string,w World)error{
+func write(path string,w World,expected []byte)error{
 	b,err:=json.MarshalIndent(w,"","\t")
 	if err!=nil{return err}
 	f,err:=os.CreateTemp(filepath.Dir(path),".world-*.tmp")
@@ -95,6 +112,15 @@ func write(path string,w World)error{
 	if err:=f.Sync();err!=nil{f.Close();return err}
 	if err:=f.Close();err!=nil{return err}
 	if err:=safepath.Check(filepath.Dir(path));err!=nil{return err}
+	if expected==nil {
+		// 新規ファイルは既存ファイルを置き換えない。
+		return os.Link(f.Name(),path)
+	}
+	current,err:=read(path,w.ID)
+	if err!=nil{return err}
+	bCurrent,err:=json.Marshal(current)
+	if err!=nil{return err}
+	if !bytes.Equal(expected,bCurrent){return fmt.Errorf("world changed before replacement")}
 	return os.Rename(f.Name(),path)
 }
 
@@ -126,7 +152,7 @@ func Import(root,snapshot string,report func(string))(Result,error){
 	ids:=make([]string,0,len(e.Worlds))
 	for id:=range e.Worlds{ids=append(ids,id)}
 	sort.Strings(ids)
-	type pending struct{path string;world World;created bool}
+	type pending struct{path string;world World;created bool;expected []byte}
 	var changes []pending
 	// 全件を検証してから正本の更新を開始する。
 	for _,id:=range ids{
@@ -137,7 +163,7 @@ func Import(root,snapshot string,report func(string))(Result,error){
 		w,err:=read(path,id)
 		created:=os.IsNotExist(err)
 		if err!=nil&&!created{return result,fmt.Errorf("read %s: %w",id,err)}
-		if created{w=World{SchemaVersion:1,ID:id,EverFavorite:true,FirstSeen:m.AcquiredAt,LastSeen:m.AcquiredAt,FavoriteSource:prov}}
+		if created{w=World{SchemaVersion:2,ID:id,EverFavorite:true,FirstSeen:m.AcquiredAt,LastSeen:m.AcquiredAt,FavoriteSource:prov}}
 		before,_:=json.Marshal(w)
 		if m.AcquiredAt.Before(w.FirstSeen){w.FirstSeen=m.AcquiredAt}
 		if m.AcquiredAt.After(w.LastSeen){w.LastSeen=m.AcquiredAt}
@@ -147,17 +173,37 @@ func Import(root,snapshot string,report func(string))(Result,error){
 			w.FavoritedAt=dates[id]
 			w.FavoriteSource=prov
 		}
+		if dates[id]!=nil&&(w.LastKnownFavoriteSource==nil||m.AcquiredAt.After(w.LastKnownFavoriteSource.AcquiredAt)){
+			w.LastKnownFavoritedAt=dates[id]
+			w.LastKnownFavoriteSource=&prov
+		}
 		if info.CacheFound{
 			if w.First==nil{w.First=&Observation{info,prov}}
-			if w.Latest==nil{w.Latest=&Observation{info,prov}}else if m.AcquiredAt.After(w.Latest.Provenance.AcquiredAt){w.Latest=&Observation{merge(w.Latest.Info,info),prov}}
+			if w.Latest==nil||m.AcquiredAt.After(w.Latest.Provenance.AcquiredAt){
+				if w.LatestFieldSources==nil{w.LatestFieldSources=map[string]Provenance{}}
+				if info.CachedAt!=nil{w.LatestFieldSources["cachedAt"]=prov}
+				if info.Name!=nil{w.LatestFieldSources["name"]=prov}
+				if info.AuthorID!=nil{w.LatestFieldSources["authorId"]=prov}
+				if info.AuthorName!=nil{w.LatestFieldSources["authorName"]=prov}
+				if info.Description!=nil{w.LatestFieldSources["description"]=prov}
+				if info.ImageURL!=nil{w.LatestFieldSources["imageUrl"]=prov}
+				if info.ThumbnailImageURL!=nil{w.LatestFieldSources["thumbnailImageUrl"]=prov}
+				if info.ReleaseStatus!=nil{w.LatestFieldSources["releaseStatus"]=prov}
+				if info.CreatedAt!=nil{w.LatestFieldSources["createdAt"]=prov}
+				if info.UpdatedAt!=nil{w.LatestFieldSources["updatedAt"]=prov}
+				if info.Version!=nil{w.LatestFieldSources["version"]=prov}
+				if w.Latest!=nil{info=merge(w.Latest.Info,info)}
+				w.Latest=&Observation{info,prov}
+			}
 		}
 		after,_:=json.Marshal(w)
 		if !created&&bytes.Equal(before,after){result.Unchanged++;report("unchanged "+id);continue}
-		changes=append(changes,pending{path,w,created})
+		if created{before=nil}
+		changes=append(changes,pending{path,w,created,before})
 	}
 	for _,change:=range changes{
 		if err:=ensureDir(filepath.Dir(change.path));err!=nil{return result,err}
-		if err:=write(change.path,change.world);err!=nil{return result,err}
+		if err:=write(change.path,change.world,change.expected);err!=nil{return result,err}
 		if change.created{result.Created++}else{result.Updated++}
 		report("saved "+change.world.ID)
 	}
