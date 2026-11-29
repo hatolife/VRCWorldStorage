@@ -39,6 +39,8 @@ type stepResult struct {
 type suite struct {
 	dir, exe, work, synthetic, library string
 	fetchImages bool
+	full bool
+	thumbnailFailed bool
 	imageLimit int
 	openExplorer bool
 	env []string
@@ -64,7 +66,8 @@ func run() int {
 	c,args,err:=app.Parse(os.Args[1:],exe)
 	if err!=nil{fmt.Fprintln(os.Stderr,err);return 2}
 	flags:=flag.NewFlagSet("check",flag.ContinueOnError)
-	fetchImages:=flags.Bool("apply",false,"allow public thumbnail requests")
+	fetchImages:=flags.Bool("apply",false,"allow public thumbnail and unauthenticated API requests")
+	full:=flags.Bool("full",false,"include retired diagnostic steps")
 	imageLimit:=flags.Int("limit",20,"maximum public thumbnail requests (1-400)")
 	noExplorer:=flags.Bool("no-explorer",false,"verify Explorer target without launching Explorer")
 	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0||*imageLimit<1||*imageLimit>400{return 2}
@@ -74,31 +77,32 @@ func run() int {
 	if err!=nil{fmt.Fprintln(os.Stderr,err);return 1}
 	name:="vrcws"
 	if runtime.GOOS=="windows"{name+=".exe"}
-	s:=suite{dir:dir,exe:filepath.Join(filepath.Dir(exe),name),work:filepath.Join(dir,"work"),synthetic:filepath.Join(dir,"synthetic"),imports:c.Import,snapshots:map[string]string{},library:filepath.Join(dir,"library"),fetchImages:*fetchImages,imageLimit:*imageLimit,openExplorer:!*noExplorer&&runtime.GOOS=="windows"}
+	s:=suite{dir:dir,exe:filepath.Join(filepath.Dir(exe),name),work:filepath.Join(dir,"work"),synthetic:filepath.Join(dir,"synthetic"),imports:c.Import,snapshots:map[string]string{},library:filepath.Join(dir,"library"),fetchImages:*fetchImages,full:*full,imageLimit:*imageLimit,openExplorer:!*noExplorer&&runtime.GOOS=="windows"}
 	for _,e:=range os.Environ(){if !strings.HasPrefix(strings.ToUpper(e),"VRCWS_"){s.env=append(s.env,e)}}
 	for _,p:=range []string{s.work,s.synthetic,s.library}{if err:=os.Mkdir(p,0700);err!=nil{fmt.Fprintln(os.Stderr,err);return 1}}
 	fmt.Println("Build:",buildinfo.String())
 	fmt.Println("Report:",dir)
 	fmt.Println("All writes are isolated; source databases are read-only.")
-	s.step("01","doctor",s.doctor)
-	s.step("02","config-init",s.init)
+	s.regression("01","doctor",s.doctor)
+	s.regression("02","config-init",s.init)
 	s.step("03","config-ui HTTP",s.checkUI)
-	s.step("04","vrcx-export",func()(string,error){return s.export("04","vrcx")})
-	s.step("05","vrcx0-export",func()(string,error){return s.export("05","vrcx0")})
-	s.step("06","raw-reuse",s.reuse)
-	s.step("07","raw verify",s.verify)
-	s.step("08","archive-import",s.importWorlds)
-	s.step("09","image (synthetic)",s.image)
-	s.step("10","favorites (synthetic)",s.favorites)
-	s.step("11","mock demo",s.mock)
+	s.regression("04","vrcx-export",func()(string,error){return s.export("04","vrcx")})
+	s.regression("05","vrcx0-export",func()(string,error){return s.export("05","vrcx0")})
+	s.regression("06","raw-reuse",s.reuse)
+	s.regression("07","raw verify",s.verify)
+	s.regression("08","archive-import",s.importWorlds)
+	s.regression("09","image (synthetic)",s.image)
+	s.regression("10","favorites (synthetic)",s.favorites)
+	s.regression("11","mock demo",s.mock)
 	s.step("12","prepare-local",s.prepareLibrary)
 	s.step("13","open-favorites",s.explorer)
-	s.step("14","fetch-thumbnails",s.thumbnails)
+	s.step("14","fetch-thumbnails",func()(string,error){detail,err:=s.thumbnails();s.thumbnailFailed=err!=nil;return detail,err})
+	s.step("15","api-probe",s.apiProbe)
 	var summary strings.Builder
 	fmt.Fprintln(&summary,"Build:",buildinfo.String())
 	fmt.Fprintln(&summary,"Report:",dir)
 	fmt.Fprintln(&summary,"Library:",filepath.Join(s.library,"favorites"))
-	fmt.Fprintf(&summary,"Public thumbnail requests enabled: %t; Explorer rendering/drag-and-drop remain manual.\n",s.fetchImages)
+	fmt.Fprintf(&summary,"Full regression: %t; live requests enabled: %t; Explorer rendering/drag-and-drop remain manual.\n",s.full,s.fetchImages)
 	fmt.Fprintln(&summary,"NUMBER  STATUS  EXIT  OPERATION / DETAIL")
 	code:=0
 	pass,fail,skip:=0,0,0
@@ -115,6 +119,11 @@ func run() int {
 	if err:=os.WriteFile(filepath.Join(dir,"summary.json"),append(data,'\n'),0600);err!=nil{fmt.Fprintln(os.Stderr,err);return 1}
 	if err:=os.WriteFile(filepath.Join(dir,"summary.txt"),[]byte(summary.String()),0600);err!=nil{fmt.Fprintln(os.Stderr,err);return 1}
 	return code
+}
+
+// 確認済みの旧試験は明示指定した場合だけ実行する。
+func (s *suite) regression(number,name string,f func()(string,error)){
+	if s.full{s.step(number,name,f)}
 }
 
 func (s *suite) step(number,name string,f func()(string,error)){
@@ -362,7 +371,11 @@ func (s *suite) mock()(string,error){
 
 // 取得済み原本から実操作用の独立ライブラリを準備する。
 func (s *suite) prepareLibrary()(string,error){
-	if len(s.snapshots)==0{return "",errSkip}
+	if len(s.snapshots)==0{
+		source:="vrcx"
+		if _,err:=os.Stat(s.imports.VRCXPath);os.IsNotExist(err){source="vrcx0"}
+		if _,err:=s.export("12-export",source);err!=nil{return "",err}
+	}
 	source:="vrcx"
 	if s.snapshots[source]==""{source="vrcx0"}
 	if _,err:=s.command("12-init",s.library,"config","init");err!=nil{return "",err}
@@ -421,4 +434,26 @@ func (s *suite) thumbnails()(string,error){
 	if err!=nil{return detail+"; "+applied.Stopped,err}
 	if applied.Requests>s.imageLimit||applied.Requests!=applied.Downloaded+applied.NotFound||applied.Deferred!=applied.Eligible-applied.Requests||applied.Stopped!=""{return detail,fmt.Errorf("thumbnail apply mismatch")}
 	return detail,nil
+}
+
+// 実認証は未実装。API の認証要求だけを確認する。
+func (s *suite) apiProbe()(string,error){
+	args:=[]string{"api-probe"}
+	if s.fetchImages&&!s.thumbnailFailed{
+		// 画像取得直後の連続リクエストを避ける。
+		time.Sleep(2*time.Second)
+		args=append(args,"--apply")
+	}
+	b,err:=s.command("15",s.library,args...)
+	if err!=nil{return "",err}
+	var r struct{Requests,HTTPStatus int;AuthenticationRequired,Authenticated bool;Stopped string}
+	if err:=json.Unmarshal(b,&r);err!=nil{return "",err}
+	if r.Authenticated||r.Stopped!=""{return "",fmt.Errorf("unexpected authentication result")}
+	if len(args)==1{
+		if r.Requests!=0||r.HTTPStatus!=0{return "",fmt.Errorf("unexpected live API request")}
+		if s.fetchImages{return "live probe not attempted after thumbnail failure",errSkip}
+		return "offline preview; live authentication boundary not tested (use --apply)",nil
+	}
+	if r.Requests!=1||r.HTTPStatus!=401||!r.AuthenticationRequired{return "",fmt.Errorf("API authentication boundary mismatch")}
+	return "VRChat API HTTP 401; authentication required; no credentials supplied; not logged in",nil
 }

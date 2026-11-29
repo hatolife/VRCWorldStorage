@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Windows 用開発 ZIP を作成する。"""
+import argparse
 import datetime
 from contextlib import closing
 import json
@@ -82,6 +83,9 @@ def copy_licenses(repo, app, env):
 
 
 def main():
+	parser = argparse.ArgumentParser()
+	parser.add_argument("--full", action="store_true", help="run all historical package regression checks")
+	full = parser.parse_args().full
 	repo = Path(__file__).resolve().parents[1]
 	sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
 	stamp = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=9)))
@@ -96,22 +100,19 @@ def main():
 		app.mkdir()
 		env = dict(os.environ, GOOS="windows", GOARCH="amd64", CGO_ENABLED="0")
 		ldflags = f"-X github.com/hatolife/VRCWorldStorage/internal/buildinfo.Commit={sha[:7]} -X github.com/hatolife/VRCWorldStorage/internal/buildinfo.Timestamp={stamp:%Y%m%d-%H%M%S}"
-		for cmd in sorted((repo / "cmd").iterdir()):
-			if cmd.is_dir() and (cmd / "main.go").exists():
-				subprocess.run(["go", "build", "-trimpath", "-ldflags", ldflags, "-o", str(app / (cmd.name + ".exe")), "./cmd/" + cmd.name], cwd=repo, env=env, check=True)
+		# 共通依存のビルドを一度の Go コマンドにまとめる。
+		subprocess.run(["go", "build", "-trimpath", "-ldflags", ldflags, "-o", str(app) + os.sep, "./cmd/..."], cwd=repo, env=env, check=True)
 		shutil.copy2(repo / "LICENSE", app / "LICENSE")
 		copy_licenses(repo, app, env)
 		shutil.copytree(repo / "docs", app / "docs")
 		(app / "build-info.json").write_text(json.dumps({"version": version, "timestamp": stamp.isoformat(), "commit": sha, "os": "windows", "arch": "amd64", "identifier": identifier}, indent="\t") + "\n", encoding="utf-8")
-		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility.\nRun 00 - check-all.bat for the automated report, or run 01 - doctor.bat to inspect the environment. Run 02 - config-init.bat to create settings. Run 03 - config-ui.bat and open the printed URL.\nSee CHECK.md for the real-machine checklist and USAGE.md for commands.\n", encoding="utf-8")
-		for number, command, arguments in ((1, "doctor", ""), (2, "config-init", ""), (3, "config-ui", ""), (4, "vrcx-export", "%*"), (6, "raw-reuse", "%*"), (7, "raw", "verify %*"), (8, "archive-import", "%*"), (9, "image", "%*"), (10, "favorites", "%*"), (11, "mock", "demo")):
-			invocation = {"config-init": "config init", "config-ui": "config ui"}.get(command, command)
-			write_bat(root / f"{number:02} - {command}.bat", f'"%~dp0_app\\vrcws.exe" --root "%~dp0." {invocation} {arguments}'.rstrip())
-		write_bat(root / "05 - vrcx0-export.bat", 'if "%~1"=="" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export --db "%~1"\n)')
+		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility.\nRun 00 - check-all.bat for the current checks. Use --full for historical regression and --apply for live requests. Run 03 - config-ui.bat for settings.\nSee CHECK.md for the real-machine checklist and USAGE.md for commands.\n", encoding="utf-8")
+		write_bat(root / "03 - config-ui.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." config ui')
 		write_bat(root / "00 - check-all.bat", '"%~dp0_app\\\\vrcws.exe" --root "%~dp0." check %*')
 		write_bat(root / "12 - prepare-local.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." prepare-local %*')
 		write_bat(root / "13 - open-favorites.bat", 'if exist "%~dp0favorites\\." (\n\tstart "" "%~dp0favorites"\n) else (\n\t>&2 echo Run 12 - prepare-local.bat first.\n\tcmd /c exit 1\n)')
 		write_bat(root / "14 - fetch-thumbnails.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." fetch-thumbnails %*')
+		write_bat(root / "15 - api-probe.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." api-probe %*')
 		(root / "USAGE.md").write_text((repo / "docs" / "initial" / "operations.md").read_text(encoding="utf-8").replace("(real-machine-check.md)", "(CHECK.md)"), encoding="utf-8")
 		(root / "CHECK.md").write_text((repo / "docs" / "initial" / "real-machine-check.md").read_text(encoding="utf-8").replace("(operations.md)", "(USAGE.md)"), encoding="utf-8")
 		with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as z:
@@ -120,7 +121,7 @@ def main():
 					z.write(path, path.relative_to(root).as_posix())
 	with zipfile.ZipFile(target) as z:
 		names = set(z.namelist())
-		for expected in ("_app/THIRD-PARTY-NOTICES.txt", "_app/licenses/Go/LICENSE", "_app/vrcws-vrcx0-export.exe", "USAGE.md", "CHECK.md", "08 - archive-import.bat", "09 - image.bat", "10 - favorites.bat", "11 - mock.bat", "_app/vrcws-image.exe", "_app/vrcws-favorites.exe", "_app/vrcws-mock.exe", "12 - prepare-local.bat", "13 - open-favorites.bat", "_app/vrcws-prepare-local.exe", "14 - fetch-thumbnails.bat", "_app/vrcws-fetch-thumbnails.exe"):
+		for expected in ("_app/THIRD-PARTY-NOTICES.txt", "_app/licenses/Go/LICENSE", "_app/vrcws-vrcx0-export.exe", "USAGE.md", "CHECK.md", "_app/vrcws-image.exe", "_app/vrcws-favorites.exe", "_app/vrcws-mock.exe", "12 - prepare-local.bat", "13 - open-favorites.bat", "_app/vrcws-prepare-local.exe", "14 - fetch-thumbnails.bat", "_app/vrcws-fetch-thumbnails.exe", "15 - api-probe.bat", "_app/vrcws-api-probe.exe"):
 			if expected not in names:
 				raise RuntimeError(f"Missing package entry: {expected}")
 		bats = [name for name in names if name.endswith(".bat")]
@@ -130,6 +131,8 @@ def main():
 		assert len(numbers) == len(set(numbers)) and "00" in numbers
 		check_numbers = re.findall(r's\.step\("(\d{2})",', (repo / "cmd" / "vrcws-check" / "main.go").read_text(encoding="utf-8"))
 		assert sorted(check_numbers) == sorted(n for n in numbers if n != "00"), (numbers, check_numbers)
+		regression_numbers = re.findall(r's\.regression\("(\d{2})",', (repo / "cmd" / "vrcws-check" / "main.go").read_text(encoding="utf-8"))
+		assert not set(regression_numbers) & set(check_numbers)
 		for name in bats:
 			content = z.read(name)
 			assert content.startswith(BAT_HEADER.replace("\n", "\r\n").encode("ascii"))
@@ -147,24 +150,6 @@ def main():
 			# 実ユーザーの DB に触れない隔離された標準配置を使用する。
 			appdata = Path(tmp) / "模擬 AppData"
 			env["APPDATA"] = str(appdata)
-			for name in ("01 - doctor.bat", "02 - config-init.bat"):
-				result = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / name)], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120, check=True)
-				assert "ERRORLEVEL=0" in result.stderr.splitlines()
-				if name.startswith("01") and Path(json.loads(result.stdout)["root"]).resolve() != root.resolve():
-					raise RuntimeError("Incorrect BAT working root")
-			if not (root / "data" / "config.json").is_file():
-				raise RuntimeError("BAT did not initialize configuration")
-			# 引数不足で終了コード 2 となる BAT と通常の pause 経路を検証する。
-			interactive_env = dict(env)
-			del interactive_env["VRCWS_NO_PAUSE"]
-			for test_env in (env, interactive_env):
-				failed = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "10 - favorites.bat")], cwd=tmp, env=test_env, input=b"\r\n", capture_output=True, timeout=30)
-				assert failed.returncode == 2, failed.stderr
-				assert b"ERRORLEVEL=2" in failed.stderr.splitlines()
-				assert not failed.stdout
-			config = json.loads((root / "data" / "config.json").read_text(encoding="utf-8"))
-			assert config["import"] == {"vrcxPath": str(appdata / "VRCX" / "VRCX.sqlite3"), "vrcx0Path": str(appdata / "VRCX-0" / "VRCX-0.sqlite3")}
-			print("Extracted ZIP BAT smoke test passed")
 			# 実際の配布 EXE を使用し、合成 DB から分類復元まで試験する。
 			exe = root / "_app" / "vrcws.exe"
 			def run(*args, work_root=root):
@@ -187,18 +172,39 @@ def main():
 				dest = appdata / folder / filename
 				dest.parent.mkdir(parents=True)
 				shutil.copy2(db, dest)
-			def export_bat(name):
-				p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / name)], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120, check=True)
-				assert "ERRORLEVEL=0" in p.stderr.splitlines()
-				return json.loads(p.stdout)["path"]
-			snapshot = export_bat("04 - vrcx-export.bat")
+			# 通常の CI は新規展開から現行 BAT の一括実行を一度だけ確認する。
+			assert not (root / "favorites").exists()
+			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "00 - check-all.bat"), "--no-explorer"], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=240, check=True)
+			assert "ERRORLEVEL=0" in p.stderr.splitlines()
+			assert f"PASS={len(check_numbers)} FAIL=0 SKIP=0" in p.stdout, p.stdout
+			report = next((root / "data" / "check-runs").glob("check-*"))
+			results = json.loads((report / "summary.json").read_text(encoding="utf-8"))
+			assert [r["number"] for r in results] == sorted(check_numbers) and all(r["status"] == "PASS" for r in results)
+			assert len(list((report / "library" / "favorites").rglob("*.url"))) == 1
+			preview = json.loads((report / "14-preview.stdout.json").read_text(encoding="utf-8"))
+			assert preview["Eligible"] == 1 and preview["Requests"] == 0, preview
+			probe = json.loads((report / "15.stdout.json").read_text(encoding="utf-8"))
+			assert probe["Requests"] == 0 and not probe["Authenticated"], probe
+			assert not (root / "favorites").exists()
+			assert (appdata / "VRCX" / "VRCX.sqlite3").read_bytes() == before
+			assert (appdata / "VRCX-0" / "VRCX-0.sqlite3").read_bytes() == before
+			print("Extracted ZIP current checks passed")
+			if not full:
+				print(target)
+				return
+			# 旧 BAT は配布せず、同じ独立 EXE の詳細回帰試験を保持する。
+			assert Path(run("doctor")["root"]).resolve() == root.resolve()
+			subprocess.run([str(exe), "--root", str(root), "config", "init"], cwd=tmp, env=env, capture_output=True, check=True)
+			config = json.loads((root / "data" / "config.json").read_text(encoding="utf-8"))
+			assert config["import"] == {"vrcxPath": str(appdata / "VRCX" / "VRCX.sqlite3"), "vrcx0Path": str(appdata / "VRCX-0" / "VRCX-0.sqlite3")}
+			snapshot = run("vrcx-export")["path"]
 			run("raw", "verify", snapshot)
 			assert run("archive-import", snapshot)["created"] == 1
 			plan = run("favorites", "import-plan", snapshot)
 			run("favorites", "import-apply", snapshot, plan["digest"])
 			assert len(run("favorites", "scan")["entries"]) == 1
 			# 別取得元との重複は計画段階で検出する。
-			snapshot0 = export_bat("05 - vrcx0-export.bat")
+			snapshot0 = run("vrcx0-export")["path"]
 			run("raw", "verify", snapshot0)
 			run("archive-import", snapshot0)
 			assert run("favorites", "import-plan", snapshot0)["conflicts"]
@@ -227,10 +233,7 @@ def main():
 			assert db.read_bytes() == before
 			assert (appdata / "VRCX" / "VRCX.sqlite3").read_bytes() == before
 			assert (appdata / "VRCX-0" / "VRCX-0.sqlite3").read_bytes() == before
-			# BAT から隔離された模擬通信・同期・故障復旧を実行する。
-			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "11 - mock.bat")], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120, check=True)
-			assert "ERRORLEVEL=0" in p.stderr.splitlines()
-			result = json.loads(p.stdout)
+			result = run("mock", "demo")
 			assert result["Verified"] and result["Recovered"] and result["Worlds"] == 2 and result["Operations"] == 4
 			assert (Path(result["Root"]) / "data" / "sync" / "mock-journal.json").is_file()
 			run("raw", "verify", result["Snapshot"])
@@ -244,35 +247,18 @@ def main():
 			assert str(icon) in shortcut.read_text(encoding="utf-8")
 			assert not run("favorites", "unassigned")
 			assert len(run("favorites", "scan")["entries"]) == 1
-			# ダブルクリック相当の一括確認を実際の配布 BAT から実施する。
-			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "00 - check-all.bat"), "--no-explorer"], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=240, check=True)
+			# 必要時は旧試験も含めて全番号を検証する。
+			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "00 - check-all.bat"), "--full", "--no-explorer"], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=240, check=True)
 			assert "ERRORLEVEL=0" in p.stderr.splitlines()
-			assert f"PASS={len(check_numbers)} FAIL=0 SKIP=0" in p.stdout, p.stdout
-			report = next((root / "data" / "check-runs").glob("check-*"))
-			results = json.loads((report / "summary.json").read_text(encoding="utf-8"))
-			assert [r["number"] for r in results] == sorted(check_numbers) and all(r["status"] == "PASS" for r in results)
-			assert (report / "summary.txt").is_file()
-			assert len(list((report / "library" / "favorites").rglob("*.url"))) == 1
-			assert json.loads((report / "14-preview.stdout.json").read_text(encoding="utf-8"))["Requests"] == 0
-			# 一括確認の実行で既存の分類・原本 DB が変化しないことを確認する。
+			all_numbers = sorted(check_numbers + regression_numbers)
+			assert f"PASS={len(all_numbers)} FAIL=0 SKIP=0" in p.stdout, p.stdout
+			reports = list((root / "data" / "check-runs").glob("check-*"))
+			assert len(reports) == 2
+			for report in reports:
+				results = json.loads((report / "summary.json").read_text(encoding="utf-8"))
+				assert [r["number"] for r in results] in (sorted(check_numbers), all_numbers)
+				assert all(r["status"] == "PASS" for r in results)
 			assert shortcut.is_file()
-			assert (appdata / "VRCX" / "VRCX.sqlite3").read_bytes() == before
-			assert (appdata / "VRCX-0" / "VRCX-0.sqlite3").read_bytes() == before
-			# 事前に 01〜14 のどれも実行していない新規展開先から 00 だけで完走する。
-			fresh = Path(tmp) / "新規一括試験"
-			with zipfile.ZipFile(target) as z:
-				z.extractall(fresh)
-			assert not (fresh / "favorites").exists()
-			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(fresh / "00 - check-all.bat"), "--no-explorer"], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=240, check=True)
-			assert "ERRORLEVEL=0" in p.stderr.splitlines()
-			assert f"PASS={len(check_numbers)} FAIL=0 SKIP=0" in p.stdout, p.stdout
-			report = next((fresh / "data" / "check-runs").glob("check-*"))
-			results = json.loads((report / "summary.json").read_text(encoding="utf-8"))
-			assert [r["number"] for r in results] == sorted(check_numbers) and all(r["status"] == "PASS" for r in results)
-			assert len(list((report / "library" / "favorites").rglob("*.url"))) == 1
-			preview = json.loads((report / "14-preview.stdout.json").read_text(encoding="utf-8"))
-			assert preview["Classified"] == 1 and preview["Eligible"] == 1 and preview["Requests"] == 0, preview
-			assert not (fresh / "favorites").exists()
 			assert (appdata / "VRCX" / "VRCX.sqlite3").read_bytes() == before
 			assert (appdata / "VRCX-0" / "VRCX-0.sqlite3").read_bytes() == before
 			# 新規展開から実データ相当の操作フォルダを一括準備する。

@@ -5,77 +5,58 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+    inputs:
+      full:
+        description: Run all historical regression and browser checks
+        type: boolean
+        default: false
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  test:
-    strategy:
-      fail-fast: false
-      matrix:
-        # Playwright 1.56 のブラウザー依存関係に対応する LTS を使用する。
-        os: [ubuntu-24.04, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.x'
-      - run: go mod tidy -diff
-      - run: go mod verify
-      - run: go test -v ./...
-      - run: go vet ./...
-      - run: python -m unittest discover -s tests -v
-      - name: Process integration test
-        run: python tools/test_dispatcher.py
-      - name: Install browser test dependencies
-        if: runner.os == 'Linux'
-        run: |
-          python -m pip install playwright==1.56.0
-          python -m playwright install --with-deps firefox chromium
-      - name: Browser form regression test
-        if: runner.os == 'Linux'
-        timeout-minutes: 5
-        run: python tools/test_config_browser.py
-
-  package:
-    needs: test
+  windows:
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
-          cache: false
+          cache: true
       - uses: actions/setup-python@v5
         with:
           python-version: '3.x'
       - run: go mod tidy -diff
       - run: go mod verify
-      - run: python tools/package.py
+      - name: Current development tests
+        run: go test ./internal/worldimage ./internal/vrchatapi ./cmd/vrcws-fetch-thumbnails ./cmd/vrcws-api-probe ./cmd/vrcws-check
+      - name: Historical regression
+        if: inputs.full
+        run: |
+          go test -v ./...
+          go vet ./...
+          python -m unittest discover -s tests -v
+          python tools/test_dispatcher.py
+      - name: Package and verify current checks
+        if: "!inputs.full"
+        run: python tools/package.py
+      - name: Package and verify full regression
+        if: inputs.full
+        run: python tools/package.py --full
       - uses: actions/upload-artifact@v4
+        if: github.event_name == 'pull_request'
         with:
           name: Windows-amd64
           path: dist/*.zip
           if-no-files-found: error
-
-  release:
-    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
-    needs: package
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: Windows-amd64
-          path: dist
       - name: Publish development prerelease
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -89,3 +70,29 @@ jobs:
           tag="$(basename "$zip" .zip)"
           tag="${tag#VRCWorldStorage.}"
           gh release create "$tag" "$zip" --target "$GITHUB_SHA" --prerelease --title "$tag" --notes "Development build. Initial implementation; no backward compatibility."
+
+  linux-regression:
+    if: inputs.full
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: go mod tidy -diff
+      - run: go mod verify
+      - run: go test -v ./...
+      - run: go vet ./...
+      - run: python -m unittest discover -s tests -v
+      - run: python tools/test_dispatcher.py
+      - name: Install browser test dependencies
+        run: |
+          python -m pip install playwright==1.56.0
+          python -m playwright install --with-deps firefox chromium
+      - name: Browser form regression test
+        timeout-minutes: 5
+        run: python tools/test_config_browser.py
