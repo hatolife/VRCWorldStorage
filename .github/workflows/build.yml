@@ -1,0 +1,76 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: go test -v ./...
+      - run: go vet ./...
+      - run: python -m unittest discover -s tests -v
+      - name: Process integration test
+        run: python tools/test_dispatcher.py
+
+  package:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.x'
+      - run: python tools/package.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows-amd64
+          path: dist/*.zip
+          if-no-files-found: error
+
+  release:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows-amd64
+          path: dist
+      - name: Publish development prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -eu
+          shopt -s nullglob
+          files=(dist/*.zip)
+          test "${#files[@]}" -eq 1
+          zip="${files[0]}"
+          tag="$(basename "$zip" .zip)"
+          tag="${tag#VRCWorldStorage.}"
+          gh release create "$tag" "$zip" --target "$GITHUB_SHA" --prerelease --title "$tag" --notes "Development build. Initial implementation; no backward compatibility."
