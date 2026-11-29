@@ -97,8 +97,9 @@ func DecodeSnapshot(m raw.Manifest,p map[string][]byte)(Snapshot,error){
 	var details struct{Worlds map[string]vrcx.World;Unavailable []string}
 	if err:=decodeStrict(p["worlds.json"],&details);err!=nil{return s,err}
 	s.Worlds,s.Unavailable=details.Worlds,details.Unavailable
+	if err:=validateSnapshot(s);err!=nil{return s,err}
 	s.State=remote.Normalize(s.State)
-	return s,validateSnapshot(s)
+	return s,nil
 }
 
 func DecodeFavorites(m raw.Manifest,p map[string][]byte)(remote.State,error){

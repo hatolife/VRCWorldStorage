@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"github.com/hatolife/VRCWorldStorage/internal/raw"
 )
 
 func TestSessionReadFavorites(t *testing.T){
@@ -39,6 +40,8 @@ func TestSessionReadFavorites(t *testing.T){
 			if r.URL.Query().Get("type")=="world"{body=fmt.Sprintf("[{\"name\":\"worlds1\",\"type\":\"world\",\"ownerId\":%q}]",account)}else{body="[]"}
 		case "/api/1/favorites":
 			if r.URL.Query().Get("type")=="world"{body=fmt.Sprintf("[{\"id\":\"fvrt_00000000-0000-0000-0000-000000000001\",\"favoriteId\":%q,\"type\":\"world\",\"tags\":[\"worlds1\"]}]",world)}else{body="[]"}
+		case "/api/1/worlds/"+world:
+			body=fmt.Sprintf("{\"id\":%q,\"name\":\"Synthetic World\",\"releaseStatus\":\"public\",\"version\":1}",world)
 		case "/api/1/logout":
 			if r.Method!="PUT"{t.Fatal("wrong logout method")}
 			authenticated=false
@@ -52,8 +55,14 @@ func TestSessionReadFavorites(t *testing.T){
 	if err:=s.Check(ctx);err!=nil||s.State()!=AuthRequired{t.Fatal(s.State(),err)}
 	if err:=s.Login(ctx,"synthetic+user","synthetic:pass");err!=nil||s.State()!=AuthTwoFactor{t.Fatal(s.State(),err)}
 	if err:=s.Verify(ctx,"emailOtp","123456");err!=nil||s.State()!=AuthAuthenticated{t.Fatal(s.State(),err)}
-	state,err:=s.ReadFavorites(ctx)
-	if err!=nil||!state.Complete||len(state.Favorites)!=1||state.Favorites[0].World!=world{t.Fatal(state,err)}
+	snap,err:=s.CaptureFavorites(ctx)
+	if err!=nil||!snap.State.Complete||len(snap.State.Favorites)!=1||snap.State.Favorites[0].World!=world||len(snap.Worlds)!=1||snap.Worlds[world].Name==nil||*snap.Worlds[world].Name!="Synthetic World"{t.Fatal(snap,err)}
+	path,err:=SaveSnapshot(t.TempDir(),"test",snap)
+	if err!=nil{t.Fatal(err)}
+	m,p,err:=raw.Load(path)
+	if err!=nil{t.Fatal(err)}
+	got,err:=DecodeSnapshot(m,p)
+	if err!=nil||len(got.Worlds)!=1{t.Fatal(got,err)}
 	if err:=s.Logout(ctx);err!=nil||s.State()!=AuthUnknown{t.Fatal(s.State(),err)}
-	if calls!=16{t.Fatal("unexpected request count",calls)}
+	if calls!=17{t.Fatal("unexpected request count",calls)}
 }
