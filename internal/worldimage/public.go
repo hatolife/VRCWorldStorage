@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"syscall"
 	"net/url"
 	"regexp"
 	"time"
@@ -28,7 +30,7 @@ func NewPublicFetcher() *PublicFetcher {
 	f:= &PublicFetcher{
 		client:&http.Client{
 			Timeout:25*time.Second,
-			Transport:&http.Transport{Proxy:nil,DisableCompression:true,DisableKeepAlives:true,MaxConnsPerHost:1},
+			Transport:&http.Transport{Proxy:nil,DisableCompression:true,DisableKeepAlives:true,MaxConnsPerHost:1,DialContext:(&net.Dialer{Timeout:10*time.Second,Control:publicAddressOnly}).DialContext},
 		},
 		interval:2*time.Second,
 	}
@@ -36,26 +38,27 @@ func NewPublicFetcher() *PublicFetcher {
 	return f
 }
 
-// 公開画像の CDN への転送だけを許可する。任意の CloudFront ドメインは許可しない。
+// HTTPS の公開配信先を許可する。CDN の固定リストに依存しない。
 func allowedImageRedirect(u *url.URL) bool {
-	if u==nil||u.Scheme!="https"||u.User!=nil||u.Opaque!=""||u.Fragment!=""||u.Path==""||u.Path=="/"{return false}
-	switch u.Host{
-	case "assets.vrchat.com","files.vrchat.cloud","d348imysud55la.cloudfront.net":
-		return true
-	default:
-		return false
-	}
+	return u!=nil&&u.Scheme=="https"&&u.Hostname()!=""&&u.User==nil&&u.Opaque==""&&(u.Port()==""||u.Port()=="443")
+}
+
+// 解決された接続先がローカルネットワークの場合は通信しない。
+func publicAddressOnly(network,address string,_ syscall.RawConn)error{
+	host,_,err:=net.SplitHostPort(address)
+	if err!=nil{return err}
+	ip:=net.ParseIP(host)
+	if ip==nil||!ip.IsGlobalUnicast()||ip.IsPrivate()||ip.IsLoopback()||ip.IsLinkLocalUnicast(){return fmt.Errorf("non-public image destination")}
+	return nil
 }
 
 func (f *PublicFetcher) checkRedirect(req *http.Request,via []*http.Request)error{
-	// 初回 GET に加え最大 2 回の転送。署名付き CDN URL はログに出さない。
-	if len(via)>2||!allowedImageRedirect(req.URL)||req.Method!=http.MethodGet{return http.ErrUseLastResponse}
+	// Go 標準と同程度の転送上限とし、認証・参照元情報は渡さない。
+	if len(via)>=10||!allowedImageRedirect(req.URL)||req.Method!=http.MethodGet{return http.ErrUseLastResponse}
 	req.Header.Del("Referer")
 	req.Header.Del("Authorization")
 	req.Header.Del("Cookie")
-	timer:=time.NewTimer(f.interval)
-	defer timer.Stop()
-	select{case <-req.Context().Done():return req.Context().Err();case <-timer.C:return nil}
+	return nil
 }
 
 func (f *PublicFetcher) Close(){f.client.CloseIdleConnections()}
@@ -80,10 +83,10 @@ func (f *PublicFetcher) Fetch(ctx context.Context,root,id,value string)(bool,err
 	if resp.StatusCode==404{return false,nil}
 	if resp.StatusCode!=200{
 		if resp.StatusCode>=300&&resp.StatusCode<400{
-			// Location のクエリ・パスをログに出さず、既知 CDN かだけを報告する。
+			// Location のクエリ・パスをログに出さず、HTTPS 転送条件を満たすかだけを報告する。
 			target,err:=resp.Location()
 			known:=err==nil&&allowedImageRedirect(target)
-			return false,fmt.Errorf("thumbnail HTTP %d; redirect rejected (known CDN=%t); stopped without retry",resp.StatusCode,known)
+			return false,fmt.Errorf("thumbnail HTTP %d; redirect rejected (HTTPS destination=%t); stopped without retry",resp.StatusCode,known)
 		}
 		return false,fmt.Errorf("thumbnail HTTP %d; stopped without retry",resp.StatusCode)
 	}

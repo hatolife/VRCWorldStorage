@@ -61,7 +61,7 @@ func TestThumbnailRedirect(t *testing.T){
 	if err:=os.MkdirAll(dir,0700);err!=nil{t.Fatal(err)}
 	if err:=os.WriteFile(filepath.Join(dir,"world.json"),[]byte("{}"),0600);err!=nil{t.Fatal(err)}
 	start:="https://api.vrchat.cloud/api/1/image/file_01234567-89ab-cdef-0123-456789abcdef/1/256"
-	cdn:="https://assets.vrchat.com/image.png?Signature=synthetic"
+	cdn:="https://new-cdn.example/image.png?Signature=synthetic"
 	var b bytes.Buffer
 	if err:=png.Encode(&b,image.NewNRGBA(image.Rect(0,0,4,4)));err!=nil{t.Fatal(err)}
 	f:=NewPublicFetcher()
@@ -79,7 +79,7 @@ func TestThumbnailRedirect(t *testing.T){
 		return &http.Response{StatusCode:status,Header:h,Body:io.NopCloser(bytes.NewReader(b.Bytes()))},nil
 	})
 	ctx:=context.Background()
-	for _,bad:=range []string{"https://evil.example/file","http://assets.vrchat.com/file","https://assets.vrchat.com.evil.example/file","https://assets.vrchat.com:444/file","https://user@assets.vrchat.com/file","https://api.vrchat.cloud/api/1/auth/user","https://other.cloudfront.net/file"}{
+	for _,bad:=range []string{"http://assets.vrchat.com/file","https://assets.vrchat.com:444/file","https://user@assets.vrchat.com/file"}{
 		calls=0
 		location=bad
 		if ok,err:=f.Fetch(ctx,root,id,start);ok||err==nil||calls!=1{t.Fatal(bad,ok,err,calls)}
@@ -87,9 +87,16 @@ func TestThumbnailRedirect(t *testing.T){
 	calls=0
 	location=cdn
 	loop=true
-	if ok,err:=f.Fetch(ctx,root,id,start);ok||err==nil||calls!=3{t.Fatal("redirect loop",ok,err,calls)}
+	if ok,err:=f.Fetch(ctx,root,id,start);ok||err==nil||calls!=10{t.Fatal("redirect loop",ok,err,calls)}
 	calls=0
 	loop=false
 	if ok,err:=f.Fetch(ctx,root,id,start);!ok||err!=nil||calls!=2{t.Fatal(ok,err,calls)}
 	if ok,err:=f.Fetch(ctx,root,id,start);!ok||err!=nil||calls!=2{t.Fatal("cached image",ok,err,calls)}
+}
+
+func TestPublicAddressOnly(t *testing.T){
+	for _,address:=range []string{"127.0.0.1:443","10.0.0.1:443","192.168.0.1:443","169.254.169.254:443","[::1]:443","[fc00::1]:443"}{
+		if publicAddressOnly("tcp",address,nil)==nil{t.Fatal("accepted local destination",address)}
+	}
+	if err:=publicAddressOnly("tcp","1.1.1.1:443",nil);err!=nil{t.Fatal(err)}
 }
