@@ -68,7 +68,7 @@ func run() int {
 	flags:=flag.NewFlagSet("check",flag.ContinueOnError)
 	fetchImages:=flags.Bool("apply",false,"allow public thumbnail and unauthenticated API requests")
 	full:=flags.Bool("full",false,"include retired diagnostic steps")
-	imageLimit:=flags.Int("limit",20,"maximum public thumbnail requests (1-400)")
+	imageLimit:=flags.Int("limit",3,"maximum public thumbnail requests (1-400)")
 	noExplorer:=flags.Bool("no-explorer",false,"verify Explorer target without launching Explorer")
 	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0||*imageLimit<1||*imageLimit>400{return 2}
 	parent:=filepath.Join(c.Root,"data","check-runs")
@@ -102,6 +102,7 @@ func run() int {
 	fmt.Fprintln(&summary,"Build:",buildinfo.String())
 	fmt.Fprintln(&summary,"Report:",dir)
 	fmt.Fprintln(&summary,"Library:",filepath.Join(s.library,"favorites"))
+	if _,err:=os.Stat(filepath.Join(s.dir,"icon-preview"));err==nil{fmt.Fprintln(&summary,"Icon preview:",filepath.Join(s.dir,"icon-preview"))}
 	fmt.Fprintf(&summary,"Full regression: %t; live requests enabled: %t; Explorer rendering/drag-and-drop remain manual.\n",s.full,s.fetchImages)
 	fmt.Fprintln(&summary,"NUMBER  STATUS  EXIT  OPERATION / DETAIL")
 	code:=0
@@ -406,12 +407,16 @@ func (s *suite) explorer()(string,error){
 	if err!=nil{return "",err}
 	if !info.IsDir(){return "",fmt.Errorf("invalid Explorer target")}
 	if !s.openExplorer{return "Explorer target verified; window launch disabled",nil}
-	win:=os.Getenv("SystemRoot")
-	if !filepath.IsAbs(win){return "",fmt.Errorf("SystemRoot unavailable")}
-	cmd:=exec.Command(filepath.Join(win,"explorer.exe"),path)
-	if err:=cmd.Start();err!=nil{return "",err}
-	if err:=cmd.Process.Release();err!=nil{return "",err}
+	if err:=openFolder(path);err!=nil{return "",err}
 	return "Explorer launch requested; rendering is manual",nil
+}
+
+func openFolder(path string)error{
+	win:=os.Getenv("SystemRoot")
+	if !filepath.IsAbs(win){return fmt.Errorf("SystemRoot unavailable")}
+	cmd:=exec.Command(filepath.Join(win,"explorer.exe"),path)
+	if err:=cmd.Start();err!=nil{return err}
+	return cmd.Process.Release()
 }
 
 // 既定は通信なし。明示指定時のみ公開画像の実取得を試験する。
@@ -433,7 +438,11 @@ func (s *suite) thumbnails()(string,error){
 	detail+=fmt.Sprintf("; requests=%d downloaded=%d not_found=%d deferred=%d repaired=%d",applied.Requests,applied.Downloaded,applied.NotFound,applied.Deferred,applied.RepairedIcons)
 	if err!=nil{return detail+"; "+applied.Stopped,err}
 	if applied.Requests>s.imageLimit||applied.Requests!=applied.Downloaded+applied.NotFound||applied.Deferred!=applied.Eligible-applied.Requests||applied.Stopped!=""{return detail,fmt.Errorf("thumbnail apply mismatch")}
-	return detail,nil
+	count,err:=s.previewIcons()
+	if err!=nil{return detail,err}
+	if count!=applied.Existing+applied.Downloaded{return detail,fmt.Errorf("icon preview count mismatch: got %d, expected %d",count,applied.Existing+applied.Downloaded)}
+	if count>0&&s.openExplorer{if err:=openFolder(filepath.Join(s.dir,"icon-preview"));err!=nil{return detail,err}}
+	return fmt.Sprintf("%s; icon preview=%d (rendering manual)",detail,count),nil
 }
 
 // 実認証は未実装。API の認証要求だけを確認する。
