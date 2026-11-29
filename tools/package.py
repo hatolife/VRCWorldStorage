@@ -119,7 +119,7 @@ def main():
 					z.write(path, path.relative_to(root).as_posix())
 	with zipfile.ZipFile(target) as z:
 		names = set(z.namelist())
-		for expected in ("_app/THIRD-PARTY-NOTICES.txt", "_app/licenses/Go/LICENSE", "_app/vrcws-vrcx0-export.exe", "USAGE.md", "CHECK.md", "08 - archive-import.bat", "09 - image.bat", "10 - favorites.bat", "11 - mock.bat", "_app/vrcws-image.exe", "_app/vrcws-favorites.exe", "_app/vrcws-mock.exe"):
+		for expected in ("_app/THIRD-PARTY-NOTICES.txt", "_app/licenses/Go/LICENSE", "_app/vrcws-vrcx0-export.exe", "USAGE.md", "CHECK.md", "08 - archive-import.bat", "09 - image.bat", "10 - favorites.bat", "11 - mock.bat", "_app/vrcws-image.exe", "_app/vrcws-favorites.exe", "_app/vrcws-mock.exe", "12 - prepare-local.bat", "13 - open-favorites.bat", "_app/vrcws-prepare-local.exe"):
 			if expected not in names:
 				raise RuntimeError(f"Missing package entry: {expected}")
 		bats = [name for name in names if name.endswith(".bat")]
@@ -174,7 +174,7 @@ def main():
 				CREATE TABLE cache_world(id TEXT PRIMARY KEY,added_at TEXT,author_id TEXT,author_name TEXT,created_at TEXT,description TEXT,image_url TEXT,name TEXT,release_status TEXT,thumbnail_image_url TEXT,updated_at TEXT,version INTEGER);
 				""")
 				conn.execute("INSERT INTO favorite_world VALUES(1,NULL,?,?,0)", (id1, "景観"))
-				conn.execute("INSERT INTO cache_world(id,name) VALUES(?,?)", (id1, "星空"))
+				conn.execute("INSERT INTO cache_world(id,name,thumbnail_image_url) VALUES(?,?,?)", (id1, "星空", "https://api.vrchat.cloud/api/1/image/file_00000000-0000-0000-0000-000000000001/3/256"))
 			before = db.read_bytes()
 			# 両方の BAT が引数なしで標準配置から読み取れることを確認する。
 			for folder, filename in (("VRCX", "VRCX.sqlite3"), ("VRCX-0", "VRCX-0.sqlite3")):
@@ -250,6 +250,35 @@ def main():
 			assert shortcut.is_file()
 			assert (appdata / "VRCX" / "VRCX.sqlite3").read_bytes() == before
 			assert (appdata / "VRCX-0" / "VRCX-0.sqlite3").read_bytes() == before
+			# 新規展開から実データ相当の操作フォルダを一括準備する。
+			library = Path(tmp) / "実用フォルダ"
+			with zipfile.ZipFile(target) as z:
+				z.extractall(library)
+			cache = appdata / "VRCX" / "ImageCache" / "file_00000000-0000-0000-0000-000000000001" / "3.png"
+			cache.parent.mkdir(parents=True)
+			shutil.copy2(image, cache)
+			cache_bytes = cache.read_bytes()
+			def prepare():
+				p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(library / "12 - prepare-local.bat")], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120, check=True)
+				assert "ERRORLEVEL=0" in p.stderr.splitlines()
+				return json.loads(p.stdout)
+			r = prepare()
+			assert r["Worlds"] == 1 and r["Shortcuts"]["Added"] == 1 and r["Icons"] == 1 and r["MissingImages"] == 0, r
+			link = next((library / "favorites" / "Local").rglob("*.url"))
+			assert "IconFile=" in link.read_text(encoding="utf-8")
+			moved = library / "favorites" / "Local" / "moved.url"
+			link.rename(moved)
+			r = prepare()
+			assert r["Shortcuts"]["Added"] == 0 and r["Shortcuts"]["AlreadyClassified"] == 1 and moved.is_file(), r
+			assert len(list((library / "favorites").rglob("*.url"))) == 1
+			assert cache.read_bytes() == cache_bytes
+			assert (appdata / "VRCX" / "VRCX.sqlite3").read_bytes() == before
+			# 画像がキャッシュにない場合も分類は準備できる。
+			cache.unlink()
+			missing_root = Path(tmp) / "missing image"
+			missing_root.mkdir()
+			r = run("prepare-local", "--source", "vrcx0", work_root=missing_root)
+			assert r["Shortcuts"]["Added"] == 1 and r["Icons"] == 0 and r["MissingImages"] == 1, r
 			print("Extracted ZIP end-to-end offline and mock workflow passed")
 	print(target)
 

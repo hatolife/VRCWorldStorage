@@ -18,6 +18,8 @@
 | 09 - image.bat | 画像保存・ICO 生成（引数指定） |
 | 10 - favorites.bat | 分類操作・検証・復元（引数指定） |
 | 11 - mock.bat | 隔離された模擬同期・故障復旧試験 |
+| 12 - prepare-local.bat | 実データからローカル分類・キャッシュ画像・ICO を一括準備 |
+| 13 - open-favorites.bat | 通常の favorites フォルダを Explorer で開く |
 
 ```bat
 _app\vrcws.exe vrcx-export --db "D:\VRCX\VRCX.sqlite3"
@@ -95,3 +97,14 @@ _app\vrcws.exe mock demo
 00 - check-all.bat をダブルクリックする。全 11 項目を順に確認し、失敗しても後続の独立項目を続行する。コンソールの一覧と data/check-runs/check-*/summary.txt、summary.json、各処理の stdout/stderr/終了コードを確認する。PASS は自動確認範囲の合格、FAIL は異常、SKIP は依存入力不足。FAIL または SKIP があれば終了コード 1。子プロセスの終了コードは個別ファイルに保存する。03 は HTTP で保存・再起動・既定値復元・終了・不正 Origin/CSRF 拒否を確認する。UI の一時 URL は結果に保存しない。
 
 04/05 は現在の設定の実 DB を読み取り専用で取得する。06 は現在の原本再利用と隔離した旧ビルド配置からのコピー、07/08 は各取得元の最新原本を対象とする。09/10 は合成データ、11 は模擬 API を利用する。既存の設定・正本・分類には書き込まず、専用の作業領域にだけ生成する。実 DB の存在・取得内容の目視照合、実際の旧ビルドの自動探索、実ブラウザーの操作、Explorer のアイコン表示・ドラッグ操作、実サービスの確認は別途必要。個人情報を含み得るため詳細ログや原本は公開しない。
+
+
+## 実用フォルダを準備する
+
+新規展開後、12 - prepare-local.bat をダブルクリックする。VRCX の設定済み DB を読み取り専用で取得し、原本・ワールド正本・画像・ICO・ショートカットを順に準備する。13 - open-favorites.bat で favorites を開く。分類先は Local/Imported/vrcx/<取得元グループ名とハッシュ>/。VRCX-0 を使う場合は `"12 - prepare-local.bat" --source vrcx0`。既存原本を使用する場合は `--snapshot "原本フォルダ"` を追加し、取得元を一致させる。
+
+既に分類されている ID は移動・改名・削除しない。新規に追加する ID が複数の取得元グループに属する場合は競合として停止する。追加前に正常分類を退避する。既存分類に大規模変更がある場合は暗黙に承認しない。この操作は取得原本に含まれる未分類 ID の追加を明示するものなので、意図して削除した ID も再実行で再追加され得る。削除状態を維持したい場合は再実行しない。
+
+画像は設定済み VRCX/VRCX-0 DB の親ディレクトリの ImageCache/<file-id>/<version>.png を読み取り専用で参照する。URL 内の file ID・版を検証し、PNG/JPEG の実体を検証する。既存の初回画像は保持する。画像 URL をネットワークで取得しない。キャッシュにない画像は MissingImages として報告し、標準アイコンのショートカットを生成する。実画像はキャッシュ内に存在する分のみ。ImageErrors があれば終了コード 1 として報告する（分類の準備は可能な範囲で実行する）。画像・認証情報の外部送信は行わない。
+
+結果の Worlds、Shortcuts.Added、Shortcuts.AlreadyClassified、Icons、MissingImages、ImageErrors、FavoritesDirectory を確認する。元 DB、原本、キャッシュを変更しない。実アカウントへの同期は引き続き無効。
