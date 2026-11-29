@@ -1,6 +1,8 @@
 package config
 
 import (
+
+	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
@@ -63,6 +65,10 @@ func revision(data []byte) string {
 
 // 設定が存在しない場合は書き込まず既定値を返す。
 func Load(root string) (Snapshot, error) {
+	if err := safepath.Check(Path(root)); err != nil {
+		if errors.Is(err, os.ErrNotExist) { return Snapshot{Default(), "missing"}, nil }
+		return Snapshot{}, err
+	}
 	data, err := os.ReadFile(Path(root))
 	if errors.Is(err, os.ErrNotExist) { return Snapshot{Default(), "missing"}, nil }
 	if err != nil { return Snapshot{}, err }
@@ -75,7 +81,7 @@ func Save(root string, c Config, expected string) error {
 	if err := Validate(c); err != nil { return err }
 	path := Path(root)
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0700); err != nil { return err }
+	if err := safepath.EnsureDir(dir); err != nil { return err }
 	lock := path + ".lock"
 	handle, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil { return fmt.Errorf("config lock: %w", err) }

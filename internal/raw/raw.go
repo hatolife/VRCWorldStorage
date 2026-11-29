@@ -1,6 +1,11 @@
 package raw
 
 import (
+	"bytes"
+	"io"
+	"strings"
+
+	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -43,15 +48,16 @@ func validate(m Manifest) error {
 	}
 	seen := map[string]bool{}
 	for _, f := range m.Files {
-		if !filePattern.MatchString(f.Name) || f.Name == "manifest.json" || seen[f.Name] || f.Size < 0 || len(f.SHA256) != 64 {
+		if !filePattern.MatchString(f.Name) || strings.EqualFold(f.Name, "manifest.json") || seen[strings.ToLower(f.Name)] || f.Size < 0 || len(f.SHA256) != 64 {
 			return fmt.Errorf("invalid manifest file entry")
 		}
-		seen[f.Name] = true
+		seen[strings.ToLower(f.Name)] = true
 	}
 	return nil
 }
 
 func readRegular(path string) ([]byte,error) {
+	if err := safepath.Check(path); err != nil { return nil,err }
 	info,err := os.Lstat(path)
 	if err != nil { return nil,err }
 	if !info.Mode().IsRegular() { return nil,fmt.Errorf("not a regular file") }
@@ -61,12 +67,16 @@ func readRegular(path string) ([]byte,error) {
 // 完全な原本のみを検証済みの入力として返す。
 func Verify(dir string) (Manifest,error) {
 	var m Manifest
+	if err := safepath.Check(dir); err != nil { return m,err }
 	info,err := os.Lstat(dir)
 	if err != nil { return m,err }
 	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 { return m,fmt.Errorf("invalid snapshot directory") }
 	data,err := readRegular(filepath.Join(dir,"manifest.json"))
 	if err != nil { return m,err }
-	if err := json.Unmarshal(data,&m); err != nil { return m,fmt.Errorf("invalid manifest JSON") }
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&m); err != nil { return m,fmt.Errorf("invalid manifest JSON") }
+	if err := d.Decode(new(any)); err != io.EOF { return m,fmt.Errorf("trailing manifest data") }
 	if err := validate(m); err != nil { return m,err }
 	entries,err := os.ReadDir(dir)
 	if err != nil { return m,err }
@@ -84,7 +94,7 @@ func Save(root string,m Manifest,payload map[string][]byte) (string,error) {
 	if err := validate(m); err != nil { return "",err }
 	if len(payload) != len(m.Files) { return "",fmt.Errorf("payload count mismatch") }
 	parent := filepath.Join(root,"data","raw",m.Source)
-	if err := os.MkdirAll(parent,0700); err != nil { return "",err }
+	if err := safepath.EnsureDir(parent); err != nil { return "",err }
 	lock := filepath.Join(parent,"."+m.SnapshotID+".lock")
 	l,err := os.OpenFile(lock,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
 	if err != nil { return "",err }
@@ -98,17 +108,27 @@ func Save(root string,m Manifest,payload map[string][]byte) (string,error) {
 	for _,f := range m.Files {
 		b,ok := payload[f.Name]
 		if !ok || int64(len(b)) != f.Size || hash(b) != f.SHA256 || !json.Valid(b) { return "",fmt.Errorf("invalid payload") }
-		if err := os.WriteFile(filepath.Join(stage,f.Name),b,0600); err != nil { return "",err }
+		if err := writeSynced(filepath.Join(stage,f.Name),b); err != nil { return "",err }
 	}
 	b,err := json.MarshalIndent(m,"","\t")
 	if err != nil { return "",err }
-	if err := os.WriteFile(filepath.Join(stage,"manifest.json"),append(b,'\n'),0600); err != nil { return "",err }
+	if err := writeSynced(filepath.Join(stage,"manifest.json"),append(b,'\n')); err != nil { return "",err }
 	if _,err := Verify(stage); err != nil { return "",err }
 	if _,err := os.Lstat(target); !os.IsNotExist(err) { return "",fmt.Errorf("snapshot target changed") }
+	if err := safepath.Check(parent); err != nil { return "",err }
 	if err := os.Rename(stage,target); err != nil { return "",err }
 	return target,nil
 }
 
 func Entry(name string,data []byte) File {
 	return File{Name:name,Size:int64(len(data)),SHA256:hash(data)}
+}
+
+// 一時領域内の新規ファイルを確定前にフラッシュする。
+func writeSynced(path string, b []byte) error {
+	f,err := os.OpenFile(path,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+	if err != nil { return err }
+	if _,err := f.Write(b); err != nil { f.Close(); return err }
+	if err := f.Sync(); err != nil { f.Close(); return err }
+	return f.Close()
 }

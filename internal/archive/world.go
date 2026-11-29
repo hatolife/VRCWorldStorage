@@ -1,6 +1,8 @@
 package archive
 
 import (
+
+	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"bytes"
 	"encoding/json"
 	"fmt"
@@ -48,6 +50,7 @@ type Result struct {
 // 未知の項目を破棄せず、未対応の正本は書き換えない。
 func read(path,id string)(World,error){
 	var w World
+	if err:=safepath.Check(path);err!=nil{return w,err}
 	info,err:=os.Lstat(path)
 	if err!=nil{return w,err}
 	if !info.Mode().IsRegular(){return w,fmt.Errorf("invalid world file")}
@@ -79,16 +82,7 @@ func merge(old,next vrcx.World)vrcx.World{
 	return next
 }
 
-func ensureDir(path string)error{
-	info,err:=os.Lstat(path)
-	if os.IsNotExist(err){
-		if err:=os.Mkdir(path,0700);err!=nil&&!os.IsExist(err){return err}
-		info,err=os.Lstat(path)
-	}
-	if err!=nil{return err}
-	if !info.IsDir()||info.Mode()&os.ModeSymlink!=0{return fmt.Errorf("invalid archive directory")}
-	return nil
-}
+func ensureDir(path string)error{return safepath.EnsureDir(path)}
 
 // 既存メモや画像には触れず、ワールド情報だけを置換する。
 func write(path string,w World)error{
@@ -100,6 +94,7 @@ func write(path string,w World)error{
 	if _,err:=f.Write(append(b,'\n'));err!=nil{f.Close();return err}
 	if err:=f.Sync();err!=nil{f.Close();return err}
 	if err:=f.Close();err!=nil{return err}
+	if err:=safepath.Check(filepath.Dir(path));err!=nil{return err}
 	return os.Rename(f.Name(),path)
 }
 

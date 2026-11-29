@@ -1,6 +1,8 @@
 package raw
 
 import (
+
+	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -30,6 +32,7 @@ type buildInfo struct {
 // ビルド識別子と配置名が一致する候補だけを採用する。
 func inspectBuild(path string) (build,error) {
 	var out build
+	if err:=safepath.Check(path);err!=nil { return out,err }
 	info,err:=os.Lstat(path)
 	if err!=nil { return out,err }
 	if !info.IsDir()||info.Mode()&os.ModeSymlink!=0 { return out,fmt.Errorf("not a build directory") }
@@ -53,6 +56,7 @@ type Candidate struct {
 // 完全な原本を取得日時の降順で列挙する。
 func Candidates(root,source string,accept func(Manifest,map[string][]byte)error,report func(string)) []Candidate {
 	dir:=filepath.Join(root,"data","raw",source)
+	if err:=safepath.Check(dir);err!=nil { report(fmt.Sprintf("skip raw directory: %v",err));return nil }
 	entries,err:=os.ReadDir(dir)
 	if err!=nil { report(fmt.Sprintf("skip raw directory: %v",err));return nil }
 	var out []Candidate
@@ -116,6 +120,7 @@ func Reuse(root,searchRoot,from,source string,accept func(Manifest,map[string][]
 		current,err:=inspectBuild(root)
 		if err!=nil { return result,fmt.Errorf("cannot identify current build; specify --from") }
 		if searchRoot=="" { searchRoot=filepath.Dir(root) }
+		if err:=safepath.Check(searchRoot);err!=nil { return result,err }
 		entries,err:=os.ReadDir(searchRoot)
 		if err!=nil { return result,err }
 		for _,entry:=range entries {

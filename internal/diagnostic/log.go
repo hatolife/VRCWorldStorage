@@ -1,6 +1,8 @@
 package diagnostic
 
 import (
+
+	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -66,7 +68,7 @@ func Open(root, tool, runID string, console io.Writer, consoleLevel, fileLevel L
 	l := &Logger{console: log.New(console, "", 0), consoleLevel: consoleLevel, fileLevel: fileLevel, RunID: runID}
 	if !enabled || fileLevel == Off { return l, nil }
 	dir := filepath.Join(root, "data", "logs", runID)
-	if err := os.MkdirAll(dir, 0700); err != nil { return l, err }
+	if err := safepath.EnsureDir(dir); err != nil { return l, err }
 	l.Path = filepath.Join(dir, fmt.Sprintf("%s.%d.log", tool, os.Getpid()))
 	f, err := os.OpenFile(l.Path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil { return l, err }
