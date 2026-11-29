@@ -28,6 +28,8 @@
 
 | D04 | IN PROGRESS | 操作前ジャーナル、適用後再取得、応答不明時の照合、明示再開・元所属復元、429/503 故障注入試験を追加。CLI 統合と CI 確認は残る。 |
 
+| C06 | IN PROGRESS | VRCX/VRCX-0 の専用 Local 範囲、計画ダイジェスト、競合停止、退避と再実行を追加。公式原本取り込みと CI 確認は残る。 |
+
 ## CI の確認記録
 
 - [46210488756](https://github.com/hatolife/VRCWorldStorage/actions/runs/46210488756): 開始時 dd4cb42、全ジョブ成功。

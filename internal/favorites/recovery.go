@@ -202,7 +202,13 @@ func Restore(root,which string,apply bool)(RestoreResult,error){
 	switch which{case "current":target=g.Current;case "previous":target=g.Previous;case "daily":target=g.Daily;default:return r,fmt.Errorf("unknown generation")}
 	if target==nil{return r,fmt.Errorf("generation unavailable")}
 	if !reflect.DeepEqual(current.Groups,target.State.Groups){return r,fmt.Errorf("group mapping changed; restore stopped")}
-	r.Diff=Compare(current,target.State)
+	return applyState(root,current,target.State,apply)
+}
+
+func applyState(root string,current,target State,apply bool)(RestoreResult,error){
+	r:=RestoreResult{RetainedDirectories:[]string{}}
+	if err:=validateState(target);err!=nil{return r,err}
+	r.Diff=Compare(current,target)
 	if !apply{return r,nil}
 	base:=filepath.Join(root,"favorites")
 	full:=func(p string)string{return filepath.Join(base,filepath.FromSlash(p))}
@@ -218,8 +224,6 @@ func Restore(root,which string,apply bool)(RestoreResult,error){
 	// 同じパスの非対象ファイルやディレクトリは置換しない。
 	add:=map[string][]byte{}
 	remove:=map[string][]byte{}
-	currentByPath:=map[string]string{}
-	for _,e:=range current.Entries{currentByPath[e.Path]=e.ID}
 	for _,c:=range r.Diff.Changes{
 		if c.Before!=""{remove[c.Before]=old[c.Before]}
 		if c.After!=""{
@@ -233,13 +237,13 @@ func Restore(root,which string,apply bool)(RestoreResult,error){
 			if _,ok:=remove[p];!ok{return r,fmt.Errorf("restore path occupied: %q",p)}
 		}else if !os.IsNotExist(err){return r,err}
 	}
-	for _,p:=range target.State.Directories{
+	for _,p:=range target.Directories{
 		if info,err:=os.Lstat(full(p));err==nil{
 			if !info.IsDir(){return r,fmt.Errorf("restore directory occupied: %q",p)}
 			if err:=safepath.Check(full(p));err!=nil{return r,err}
 		}else if !os.IsNotExist(err){return r,err}
 	}
-	if len(add)==0&&len(remove)==0&&reflect.DeepEqual(current.Directories,target.State.Directories){return r,nil}
+	if len(add)==0&&len(remove)==0&&reflect.DeepEqual(current.Directories,target.Directories){return r,nil}
 	dir:=filepath.Join(recoveryDir(root),"before-restore")
 	if err:=safepath.EnsureDir(dir);err!=nil{return r,err}
 	backup,err:=os.MkdirTemp(dir,"backup-")
@@ -257,13 +261,13 @@ func Restore(root,which string,apply bool)(RestoreResult,error){
 		if err!=nil||!bytes.Equal(got,want){return r,fmt.Errorf("shortcut changed before removal: %q",p)}
 		if err:=os.Remove(full(p));err!=nil{return r,err}
 	}
-	for _,p:=range target.State.Directories{if err:=safepath.EnsureDir(full(p));err!=nil{return r,err}}
+	for _,p:=range target.Directories{if err:=safepath.EnsureDir(full(p));err!=nil{return r,err}}
 	paths:=make([]string,0,len(add))
 	for p:=range add{paths=append(paths,p)}
 	sort.Strings(paths)
 	for _,p:=range paths{if err:=writeAtomic(full(p),add[p],nil);err!=nil{return r,err}}
 	dirs:=map[string]bool{}
-	for _,p:=range target.State.Directories{dirs[p]=true}
+	for _,p:=range target.Directories{dirs[p]=true}
 	for i:=len(current.Directories)-1;i>=0;i--{
 		p:=current.Directories[i]
 		if dirs[p]{continue}
@@ -275,6 +279,6 @@ func Restore(root,which string,apply bool)(RestoreResult,error){
 	}
 	final,err:=Scan(root)
 	if err!=nil{return r,err}
-	if !reflect.DeepEqual(final.Entries,target.State.Entries){return r,fmt.Errorf("restore verification failed")}
+	if !reflect.DeepEqual(final.Entries,target.Entries){return r,fmt.Errorf("restore verification failed")}
 	return r,nil
 }

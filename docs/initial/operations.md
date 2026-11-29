@@ -59,3 +59,13 @@ _app\vrcws.exe favorites restore previous --apply
 ```
 
 正常分類の current/previous/daily は data/recovery/favorites/generations.json に一括保存する。JST の日付で daily を更新する。50 件以上、10 件以上かつ 25% 以上、全消失、ディレクトリ消失、グループ対応の変更は警告。警告時は diff を確認してから --allow-large を使う。restore は current/previous/daily のプレビューが既定で、--apply 時に分類を変更する。適用前の全参照バイトは before-restore/ に退避する。個人メモを含むディレクトリは残す。不正な現在構造・異なるグループ対応・名前衝突では停止する。復元時には生成可能な現在の ICO を使用する。復元は複数ファイルの一括トランザクションではない。
+
+## 補助原本の分類取り込み（C06）
+
+```bat
+_app\vrcws.exe archive-import SNAPSHOT_DIRECTORY
+_app\vrcws.exe favorites import-plan SNAPSHOT_DIRECTORY
+_app\vrcws.exe favorites import-apply SNAPSHOT_DIRECTORY DIGEST
+```
+
+DIGEST は計画 JSON の digest。明示した VRCX/VRCX-0 の原本を Local/Imported/<source>/ 以下に限定して反映する。取得元グループ名は Windows 安全名とハッシュで識別する。同一 ID が VRChat/ にあれば補助分類を作らない。他の Local 分類・別取得元・複数原本グループ間の競合は停止する。対象範囲の既存参照のみ変更する。メモや空ディレクトリは残す。大規模変更は --allow-large が必要。公式原本の取り込みは未実装。
