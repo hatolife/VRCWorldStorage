@@ -36,7 +36,7 @@ func (f *AuthFlow) ObserveCurrentUser(status int,body []byte) error {
 		ID string `json:"id"`
 		Requires []string `json:"requiresTwoFactorAuth"`
 	}
-	if len(body)>2<<20||json.Unmarshal(body,&response)!=nil{return fmt.Errorf("invalid authentication response")}
+	if len(body)>2<<20||json.Unmarshal(body,&response)!=nil{return fmt.Errorf("認証応答が不正です。")}
 	if len(response.Requires)>0{
 		for _,method:=range response.Requires{
 			if method!="totp"&&method!="emailOtp"&&method!="otp"{continue}
@@ -44,29 +44,29 @@ func (f *AuthFlow) ObserveCurrentUser(status int,body []byte) error {
 			for _,known:=range f.Methods{if known==method{found=true;break}}
 			if !found{f.Methods=append(f.Methods,method)}
 		}
-		if len(f.Methods)==0{return fmt.Errorf("unsupported two-factor method")}
+		if len(f.Methods)==0{return fmt.Errorf("対応していない二段階認証方式です。")}
 		f.State=AuthTwoFactor
 		return nil
 	}
-	if !userIDPattern.MatchString(response.ID){return fmt.Errorf("missing valid current user identity")}
+	if !userIDPattern.MatchString(response.ID){return fmt.Errorf("認証応答に有効なユーザー ID がありません。")}
 	f.State=AuthAuthenticated
 	return nil
 }
 
 // 二段階認証の成功だけでログイン済みとみなさず、利用者状態の再確認を要求する。
 func (f *AuthFlow) ObserveVerification(method string,status int,body []byte) error{
-	if f.State!=AuthTwoFactor{return fmt.Errorf("two-factor authentication is not pending")}
+	if f.State!=AuthTwoFactor{return fmt.Errorf("二段階認証を要求されていません。")}
 	allowed:=false
 	for _,v:=range f.Methods{if v==method{allowed=true;break}}
-	if !allowed{return fmt.Errorf("two-factor method was not offered")}
+	if !allowed{return fmt.Errorf("提示されていない認証方式です。")}
 	if status!=http.StatusOK{
 		f.Methods=nil
 		if err:=f.observeStatus(status);err!=nil{return err}
-		return fmt.Errorf("two-factor session expired")
+		return fmt.Errorf("二段階認証のセッションが失効しました。")
 	}
 	var response struct{Verified bool `json:"verified"`}
-	if len(body)>2<<20||json.Unmarshal(body,&response)!=nil{f.State=AuthFailed;f.Methods=nil;return fmt.Errorf("invalid two-factor response")}
-	if !response.Verified{return fmt.Errorf("two-factor verification unsuccessful")}
+	if len(body)>2<<20||json.Unmarshal(body,&response)!=nil{f.State=AuthFailed;f.Methods=nil;return fmt.Errorf("二段階認証応答が不正です。")}
+	if !response.Verified{return fmt.Errorf("二段階認証に失敗しました。")}
 	f.State=AuthConfirm
 	f.Methods=nil
 	return nil
@@ -80,7 +80,7 @@ func (f *AuthFlow) observeStatus(status int) error{
 	case http.StatusTooManyRequests:f.State=AuthRateLimited
 	default:f.State=AuthFailed
 	}
-	return fmt.Errorf("authentication HTTP %d",status)
+	return fmt.Errorf("認証に失敗しました（HTTP %d）。",status)
 }
 
 // ログアウト後は保持していた認証状態を破棄する。

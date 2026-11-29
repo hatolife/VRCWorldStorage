@@ -20,8 +20,8 @@ func SaveFavorites(root,id string,state remote.State)(string,error){
 
 func DecodeFavorites(m raw.Manifest,p map[string][]byte)(remote.State,error){
 	var state remote.State
-	if m.Source!="vrchat"||!m.Complete||len(p)!=1||p["membership.json"]==nil{return state,fmt.Errorf("invalid VRChat membership snapshot")}
-	if err:=json.Unmarshal(p["membership.json"],&state);err!=nil{return state,fmt.Errorf("invalid VRChat membership JSON")}
+	if m.Source!="vrchat"||!m.Complete||len(p)!=1||p["membership.json"]==nil{return state,fmt.Errorf("VRChat の所属原本が不正です。")}
+	if err:=json.Unmarshal(p["membership.json"],&state);err!=nil{return state,fmt.Errorf("VRChat の所属原本の JSON が不正です。")}
 	if err:=remote.Validate(state);err!=nil{return state,err}
 	return remote.Normalize(state),nil
 }
