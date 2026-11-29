@@ -22,16 +22,17 @@ func run()(code int){
 	c,args,err:=app.Parse(os.Args[1:],exe)
 	if err!=nil {fmt.Fprintln(os.Stderr,err);return 2}
 	fs:=flag.NewFlagSet("raw-reuse",flag.ContinueOnError)
+	source:=fs.String("source","vrcx","vrcx or vrcx0")
 	from:=fs.String("from","","explicit source build")
 	search:=fs.String("search-root","","candidate parent directory")
-	if err:=fs.Parse(args);err!=nil||fs.NArg()!=0||(*from!=""&&*search!=""){return 2}
+	if err:=fs.Parse(args);err!=nil||fs.NArg()!=0||(*source!="vrcx"&&*source!="vrcx0")||(*from!=""&&*search!=""){return 2}
 	l,err:=c.Logger("vrcws-raw-reuse",os.Stderr)
 	if err!=nil {fmt.Fprintln(os.Stderr,"WARN:",err)}
 	if l==nil{return 1}
 	start:=time.Now()
 	defer func(){l.Log(diagnostic.Info,"exit=%d elapsed=%s",code,time.Since(start));if err:=l.Close();err!=nil{fmt.Fprintln(os.Stderr,err)}}()
 	l.Log(diagnostic.Info,"debug-only raw reuse")
-	result,err:=raw.Reuse(c.Root,*search,*from,"vrcx",vrcx.Accept,func(s string){l.Log(diagnostic.Debug,"%s",s)})
+	result,err:=raw.Reuse(c.Root,*search,*from,*source,vrcx.Accept,func(s string){l.Log(diagnostic.Debug,"%s",s)})
 	if err!=nil{l.Log(diagnostic.Error,"reuse failed: %v",err);return 1}
 	l.Log(diagnostic.Info,"reused=%t path=%q from=%q",result.Reused,result.Path,result.From)
 	if err:=json.NewEncoder(os.Stdout).Encode(result);err!=nil{return 1}

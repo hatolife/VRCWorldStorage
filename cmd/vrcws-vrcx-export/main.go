@@ -26,7 +26,9 @@ func run()(code int){
 	if err!=nil { fmt.Fprintln(os.Stderr,err);return 2 }
 	flags:=flag.NewFlagSet("vrcx-export",flag.ContinueOnError)
 	db:=flags.String("db","","VRCX SQLite database")
-	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0 { return 2 }
+	dataDir:=flags.String("data-dir","","VRCX custom data directory")
+	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0||(*db!=""&&*dataDir!="") { return 2 }
+	if *dataDir!="" { *db=filepath.Join(*dataDir,"VRCX.sqlite3") }
 	if *db=="" {
 		base:=os.Getenv("APPDATA")
 		if base=="" { fmt.Fprintln(os.Stderr,"APPDATA unavailable; specify --db");return 2 }
@@ -50,6 +52,7 @@ func run()(code int){
 	id,err:=diagnostic.NewRunID()
 	if err!=nil { l.Log(diagnostic.Error,"snapshot ID: %v",err);return 1 }
 	m:=raw.Manifest{SchemaVersion:1,Source:"vrcx",SnapshotID:id,AcquiredAt:time.Now(),Scope:"favorites",Complete:true,Files:[]raw.File{raw.Entry("favorites.json",b)}}
+	if err:=ctx.Err();err!=nil { l.Log(diagnostic.Error,"cancelled before save");return 1 }
 	dir,err:=raw.Save(c.Root,m,map[string][]byte{"favorites.json":b})
 	if err!=nil { l.Log(diagnostic.Error,"save: %v",err);return 1 }
 	l.Log(diagnostic.Info,"snapshot saved=%q",dir)

@@ -13,11 +13,12 @@ import (
 func Decode(m raw.Manifest,p map[string][]byte)(Export,error){
 	var e Export
 	b,ok:=p["favorites.json"]
-	if m.Source!="vrcx"||!m.Complete||!ok||len(p)!=1 { return e,fmt.Errorf("unsupported VRCX snapshot") }
+	if (m.Source!="vrcx"&&m.Source!="vrcx0")||!m.Complete||!ok||len(p)!=1 { return e,fmt.Errorf("unsupported VRCX snapshot") }
 	d:=json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
 	if err:=d.Decode(&e);err!=nil { return e,fmt.Errorf("invalid VRCX data") }
 	if err:=d.Decode(new(any));err!=io.EOF { return e,fmt.Errorf("trailing data") }
+	if (m.Source=="vrcx"&&e.Source!="VRCX")||(m.Source=="vrcx0"&&e.Source!="VRCX-0"){return e,fmt.Errorf("source mismatch")}
 	return e,Validate(e)
 }
 
