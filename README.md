@@ -48,6 +48,7 @@ Go 製のディスパッチャ専用メイン EXE（vrcws.exe）、独立ツー�
 - [アーキテクチャ](docs/initial/architecture.md)
 - [データ形式](docs/initial/data-format.md)
 - [配布ZIP・データ配置・バージョン間の再利用](docs/initial/distribution.md)
+- [配布依存関係とライセンス](docs/initial/dependency-licenses.md)
 - [設定設計・開発用設定 UI](docs/initial/configuration.md)
 - [同期設計](docs/initial/synchronization.md)
 - [認証・API 通信](docs/initial/authentication.md)
