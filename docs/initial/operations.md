@@ -12,6 +12,7 @@
 | 13 - open-favorites.bat | 通常の favorites フォルダを Explorer で開く |
 | 14 - fetch-thumbnails.bat | 公開サムネイル取得（最大 20 件） |
 | 15 - api-probe.bat | 未認証 API 接続確認（単発通信） |
+| 16 - auth-session.bat | 本人アカウントの実験的認証・所属取得（対話確認） |
 
 ```bat
 _app\vrcws.exe vrcx-export --db "D:\VRCX\VRCX.sqlite3"
@@ -86,7 +87,7 @@ _app\vrcws.exe mock demo
 
 ## 一括実機確認
 
-00 - check-all.bat をダブルクリックする。現行の全番号付き BAT（03・12・13・14・15）を順に確認し、失敗しても後続の独立項目を続行する。コンソールの一覧と data/check-runs/check-*/summary.txt、summary.json、各処理の stdout/stderr/終了コードを確認する。PASS は自動確認範囲の合格、FAIL は異常、SKIP は依存入力不足。FAIL または SKIP があれば終了コード 1。子プロセスの終了コードは個別ファイルに保存する。03 は HTTP で保存・再起動・既定値復元・終了・不正 Origin/CSRF 拒否を確認する。UI の一時 URL は結果に保存しない。
+00 - check-all.bat をダブルクリックする。現行の全番号付き BAT（03・12・13・14・15・16）を順に確認し、失敗しても後続の独立項目を続行する。コンソールの一覧と data/check-runs/check-*/summary.txt、summary.json、各処理の stdout/stderr/終了コードを確認する。PASS は自動確認範囲の合格、FAIL は異常、SKIP は依存入力不足。FAIL または SKIP があれば終了コード 1。子プロセスの終了コードは個別ファイルに保存する。03 は HTTP で保存・再起動・既定値復元・終了・不正 Origin/CSRF 拒否を確認する。UI の一時 URL は結果に保存しない。
 
 `_app\vrcws.exe check --full` では退役した診断 01・02・04〜11 も実行する。04/05 は実 DB 取得、06 は原本再利用、07/08 は原本検証・統合、09/10 は合成データ、11 は模擬 API。通常の 00 では 12 に必要な DB 取得のみ自動で行う。VRCX が存在しない場合は VRCX-0 を利用する。既存の設定・正本・分類には書き込まず、専用の作業領域にだけ生成する。12 は取得済み原本から report/library に実データ操作用分類を生成（VRCX 優先、未取得なら VRCX-0）。13 はその favorites を Explorer で開く。14 は同じ分類の取得候補を集計する。00 のクリックで公開画像取得と未認証 API 接続確認も実行する。00 の既定の取得上限は 3 件（個別の 14 は 20 件）。取得済み ICO と参照を確認し、レポート直下の icon-preview に参照を複製して Explorer で開く。詳細 CLI の --limit と --no-explorer は EXE に直接指定する。実 DB の存在・取得内容の目視照合、実際の旧ビルドの自動探索、実ブラウザーの操作、Explorer のアイコン表示・ドラッグ操作、実サービスの確認は別途必要。個人情報を含み得るため詳細ログや原本は公開しない。
 
@@ -113,3 +114,7 @@ _app\vrcws.exe mock demo
 00 または 15 - api-probe.bat のクリックで固定 HTTPS エンドポイント GET https://api.vrchat.cloud/api/1/auth/user に単発で接続する。認証情報・Cookie・トークンは入力、保存、送信しない。User-Agent を明示し、プロキシ・リダイレクト・再送なし、25 秒タイムアウト。HTTP 401 は認証要求の検出成功（AuthenticationRequired=true、Authenticated=false）とする。200 を含む想定外応答は失敗。応答本体、ヘッダー、Cookie は保存しない。画像取得異常時は 00 の後続通信を行わず 15 の実通信は SKIP。401/403/429 の回避や実アカウントへのログインではない。認証経路は [authentication.md](authentication.md) を参照。
 
 CI は VRCWS_CI_OFFLINE=1 を内部設定し、BAT に引数を渡さず通信なしで試験する。利用者はこの環境変数を設定する必要はない。
+
+## 実験的な認証と所属取得
+
+16 または 00 をクリックし、許容性を確認済みの本人利用に限り確認画面で y を選ぶ。入力は当該端末のみで行い、会話やログへ秘密を貼らない。認証に成功したら通常/VRC+ お気に入りグループ、容量、所属を取得して data/raw/vrchat/<snapshot-id>/membership.json に保存し、セッションをログアウトする。永続セッションは未実装。認証情報・Cookie はファイルへ保存しない。お気に入りは変更しない。00 の結果に件数を表示し、原本を再検証する。実認証を選ばなければ SKIP、CI はオフラインで実認証しない。利用条件上の許容性は未確定であり、認証試験は一般利用可能という保証ではない。

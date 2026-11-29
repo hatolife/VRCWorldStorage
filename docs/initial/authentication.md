@@ -79,3 +79,10 @@ VRChat 自身が使用する API は一般開発者向けの安定した公式 S
 ## 認証応答の状態管理
 
 内部 vrchatapi.AuthFlow で認証要求、emailOtp/TOTP/OTP の要求、検証後の再確認、認証成立、失効、403 拒否、429 制限、異常応答を区別する。二段階認証の verified=true のみでログイン済みと判断せず、現在ユーザー応答を再確認する。合成応答でテストし、利用者 ID・秘密・応答本文は保存しない。実際のログイン要求やコード送信はまだ実装せず、利用条件を確認した接続経路から呼び出す前提とする。自己利用を一般配布と区別して検討するが、公式ガイドラインに自己利用の明示的例外は確認できていない。参考: https://vrchat.community/reference/verify2faemail-code 、https://next.vrchat.community/reference/verify2fa 。
+
+
+## 本人端末の実験的認証クライアント
+
+利用者の指示により VRCX 相当の通信手順を先行実装した。16 - auth-session.bat / 00 は Windows コンソール上で本人アカウントによる実験を選択できる。許容性は確定しておらず、一般配布向け認証の成立・許可を意味しない。本人が利用条件上許容されることを確認した場合のみ対話で y を選ぶ。ユーザー名・パスワード・2FA はコンソールのエコーを停止して読み取り、固定の VRChat HTTPS API 以外には送信しない。Cookie はプロセスのメモリ上のみ、ログ・設定・原本への認証情報保存なし。他アプリのセッションは読み取らない。認証済みセッションで通常/VRC+ のグループ・上限・所属一覧をページ取得し、二回の一致とアカウント再確認後に所属原本を保存する。終了時には自身が作成したセッションからログアウトする。お気に入り追加・削除は未実装。永続セッションは未実装であり、再実行すると再認証が必要。CI は合成 HTTP でログイン/メール 2FA/所属読み取り/ログアウトを確認し、実認証しない。
+
+参考: https://vrchat.community/reference/get-current-user 、https://vrchat.community/reference/verify2faemail-code 、https://next.vrchat.community/reference/get-favorites 、https://vrchat.community/reference/get-favorite-limits 。

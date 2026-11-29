@@ -26,6 +26,7 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/raw"
 	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"github.com/hatolife/VRCWorldStorage/internal/vrcx"
+	"github.com/hatolife/VRCWorldStorage/internal/vrchatapi"
 )
 
 type stepResult struct {
@@ -98,6 +99,7 @@ func run() int {
 	s.step("13","open-favorites",s.explorer)
 	s.step("14","fetch-thumbnails",func()(string,error){detail,err:=s.thumbnails();s.thumbnailFailed=err!=nil;return detail,err})
 	s.step("15","api-probe",s.apiProbe)
+	s.step("16","auth-session",s.authSession)
 	var summary strings.Builder
 	fmt.Fprintln(&summary,"Build:",buildinfo.String())
 	fmt.Fprintln(&summary,"Report:",dir)
@@ -153,6 +155,7 @@ func (s *suite) tool(name string) string {
 func (s *suite) command(label,root string,args ...string)([]byte,error){
 	timeout:=3*time.Minute
 	if label=="14-apply"{timeout=time.Duration(s.imageLimit)*28*time.Second+3*time.Minute}
+	if label=="16"{timeout=15*time.Minute}
 	ctx,cancel:=context.WithTimeout(context.Background(),timeout)
 	defer cancel()
 	// Doctor でディスパッチャを検証し、他はタイムアウト時に子を残さないため直接起動する。
@@ -163,7 +166,8 @@ func (s *suite) command(label,root string,args ...string)([]byte,error){
 	var stdout,stderr bytes.Buffer
 	cmd.Stdout=&stdout
 	cmd.Stderr=&stderr
-	if label=="14-apply"{cmd.Stderr=io.MultiWriter(&stderr,os.Stderr)}
+	if label=="14-apply"||label=="16"{cmd.Stderr=io.MultiWriter(&stderr,os.Stderr)}
+	if label=="16"{cmd.Stdin=os.Stdin}
 	err:=cmd.Run()
 	code:=0
 	if err!=nil{code=1;var e *exec.ExitError;if errors.As(err,&e)&&e.ExitCode()>=0{code=e.ExitCode()}}
@@ -465,4 +469,32 @@ func (s *suite) apiProbe()(string,error){
 	}
 	if r.Requests!=1||r.HTTPStatus!=401||!r.AuthenticationRequired||r.State!="authentication_required"{return "",fmt.Errorf("API authentication boundary mismatch")}
 	return "VRChat API HTTP 401; authentication required; no credentials supplied; not logged in",nil
+}
+
+
+// 認証情報は子の対話コンソールで入力する。親は状態と件数だけを検証する。
+func (s *suite) authSession()(string,error){
+	args:=[]string{"auth-session"}
+	if s.fetchImages{
+		if s.thumbnailFailed{return "live authentication not attempted after image failure",errSkip}
+		time.Sleep(2*time.Second)
+		args=append(args,"--apply")
+	}
+	b,err:=s.command("16",s.library,args...)
+	if err!=nil{return "",err}
+	var r struct{Mode,State,Snapshot,Stopped string;Authenticated,Cancelled,LoggedOut bool;Groups,Favorites int}
+	if err:=json.Unmarshal(b,&r);err!=nil{return "",err}
+	if r.Stopped!=""{return "",fmt.Errorf("authentication tool stopped")}
+	if !s.fetchImages{
+		if r.Mode!="offline"||r.Authenticated||r.Snapshot!=""{return "",fmt.Errorf("unexpected live authentication")}
+		return "offline; authentication protocol tested in CI",nil
+	}
+	if r.Cancelled{return "personal authentication declined",errSkip}
+	if !r.Authenticated||!r.LoggedOut||r.State!="authenticated"||r.Snapshot==""{return "",fmt.Errorf("authentication did not complete")}
+	m,p,err:=raw.Load(r.Snapshot)
+	if err!=nil{return "",err}
+	state,err:=vrchatapi.DecodeFavorites(m,p)
+	if err!=nil{return "",err}
+	if len(state.Groups)!=r.Groups||len(state.Favorites)!=r.Favorites{return "",fmt.Errorf("membership count mismatch")}
+	return fmt.Sprintf("authenticated, groups=%d favorites=%d, snapshot verified, session logged out",r.Groups,r.Favorites),nil
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/raw"
 	"github.com/hatolife/VRCWorldStorage/internal/remote"
 	"github.com/hatolife/VRCWorldStorage/internal/vrcx"
+	"github.com/hatolife/VRCWorldStorage/internal/vrchatapi"
 )
 
 func main() { os.Exit(run()) }
@@ -37,7 +38,7 @@ func run() (code int) {
 	l.Log(diagnostic.Info,"verifying raw snapshot")
 	m,p,err := raw.Load(args[1])
 	if err == nil {
-		if m.Source=="vrchat-mock"{_,err=remote.DecodeSnapshot(m,p)}else{err=vrcx.Accept(m,p)}
+		if m.Source=="vrchat-mock"{_,err=remote.DecodeSnapshot(m,p)}else if m.Source=="vrchat"{_,err=vrchatapi.DecodeFavorites(m,p)}else{err=vrcx.Accept(m,p)}
 	}
 	if err != nil { l.Log(diagnostic.Error,"verify failed: %v",err); return 1 }
 	l.Log(diagnostic.Debug,"source=%s snapshot=%s files=%d",m.Source,m.SnapshotID,len(m.Files))
