@@ -38,6 +38,7 @@ type Logger struct {
 	fileLevel Level
 	RunID string
 	Path string
+	tool string
 }
 
 // ログレベルの文字列を検証する。
@@ -65,7 +66,7 @@ func Open(root, tool, runID string, console io.Writer, consoleLevel, fileLevel L
 	}
 	if !runPattern.MatchString(runID) { return nil, fmt.Errorf("invalid run ID") }
 	if consoleLevel < Trace || consoleLevel > Off || fileLevel < Trace || fileLevel > Off { return nil, fmt.Errorf("invalid log level") }
-	l := &Logger{console: log.New(console, "", 0), consoleLevel: consoleLevel, fileLevel: fileLevel, RunID: runID}
+	l := &Logger{console: log.New(console, "", 0), consoleLevel: consoleLevel, fileLevel: fileLevel, RunID: runID, tool:tool}
 	if !enabled || fileLevel == Off { return l, nil }
 	dir := filepath.Join(root, "data", "logs", runID)
 	if err := safepath.EnsureDir(dir); err != nil { return l, err }
@@ -86,7 +87,7 @@ func (l *Logger) Log(level Level, format string, args ...any) {
 		return r
 	}, msg)
 	now := time.Now().In(time.FixedZone("JST", 9*3600)).Format(time.RFC3339Nano)
-	line := fmt.Sprintf("%s [%s] %s", now, names[level], msg)
+	line := fmt.Sprintf("%s [%s] tool=%s run=%s pid=%d %s", now, names[level], l.tool, l.RunID, os.Getpid(), msg)
 	if level >= l.consoleLevel { _ = l.console.Output(2, line) }
 	if l.file != nil && level >= l.fileLevel {
 		if err := l.file.Output(2, line); err != nil { _ = l.console.Output(2, "ERROR: diagnostic log write failed") }

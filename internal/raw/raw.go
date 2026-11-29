@@ -18,6 +18,27 @@ import (
 
 var sourcePattern = regexp.MustCompile(`^(vrcx|vrcx0|vrchat)$`)
 var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$`)
+var reserved = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])package raw
+
+import (
+	"bytes"
+	"io"
+	"strings"
+
+	"github.com/hatolife/VRCWorldStorage/internal/safepath"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"time"
+)
+
+var sourcePattern = regexp.MustCompile(`^(vrcx|vrcx0|vrchat)$`)
+var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$`)
+)
 var filePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}\.json$`)
 
 type File struct {
@@ -43,12 +64,12 @@ func hash(data []byte) string {
 
 // 原本の識別子と対象範囲を検証する。
 func validate(m Manifest) error {
-	if m.SchemaVersion != 1 || !sourcePattern.MatchString(m.Source) || !idPattern.MatchString(m.SnapshotID) || m.AcquiredAt.IsZero() || m.Scope != "favorites" || !m.Complete || len(m.Files) == 0 {
+	if m.SchemaVersion != 1 || !sourcePattern.MatchString(m.Source) || !idPattern.MatchString(m.SnapshotID) || reserved.MatchString(m.SnapshotID) || m.AcquiredAt.IsZero() || m.Scope != "favorites" || !m.Complete || len(m.Files) == 0 {
 		return fmt.Errorf("invalid or incomplete manifest")
 	}
 	seen := map[string]bool{}
 	for _, f := range m.Files {
-		if !filePattern.MatchString(f.Name) || strings.EqualFold(f.Name, "manifest.json") || seen[strings.ToLower(f.Name)] || f.Size < 0 || len(f.SHA256) != 64 {
+		if !filePattern.MatchString(f.Name) || reserved.MatchString(strings.TrimSuffix(f.Name,".json")) || strings.EqualFold(f.Name, "manifest.json") || seen[strings.ToLower(f.Name)] || f.Size < 0 || len(f.SHA256) != 64 {
 			return fmt.Errorf("invalid manifest file entry")
 		}
 		seen[strings.ToLower(f.Name)] = true
@@ -116,7 +137,7 @@ func Save(root string,m Manifest,payload map[string][]byte) (string,error) {
 	if _,err := Verify(stage); err != nil { return "",err }
 	if _,err := os.Lstat(target); !os.IsNotExist(err) { return "",fmt.Errorf("snapshot target changed") }
 	if err := safepath.Check(parent); err != nil { return "",err }
-	if err := os.Rename(stage,target); err != nil { return "",err }
+	if err := safepath.PublishNew(stage,target); err != nil { return "",err }
 	return target,nil
 }
 

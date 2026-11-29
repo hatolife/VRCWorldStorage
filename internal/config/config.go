@@ -69,6 +69,9 @@ func Load(root string) (Snapshot, error) {
 		if errors.Is(err, os.ErrNotExist) { return Snapshot{Default(), "missing"}, nil }
 		return Snapshot{}, err
 	}
+	info,err:=os.Lstat(Path(root))
+	if err!=nil{return Snapshot{},err}
+	if !info.Mode().IsRegular(){return Snapshot{},fmt.Errorf("config is not a regular file")}
 	data, err := os.ReadFile(Path(root))
 	if errors.Is(err, os.ErrNotExist) { return Snapshot{Default(), "missing"}, nil }
 	if err != nil { return Snapshot{}, err }
@@ -103,5 +106,6 @@ func Save(root string, c Config, expected string) error {
 	current, err = Load(root)
 	if err != nil { return err }
 	if current.Revision != expected { return fmt.Errorf("config changed before replacement") }
+	if expected=="missing"{return safepath.PublishNew(tmp.Name(),path)}
 	return os.Rename(tmp.Name(), path)
 }

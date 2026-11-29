@@ -10,6 +10,7 @@ import (
 
 	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
 	"github.com/hatolife/VRCWorldStorage/internal/config"
+	"github.com/hatolife/VRCWorldStorage/internal/buildinfo"
 )
 
 type Context struct {
@@ -82,7 +83,12 @@ parsed:
 func (c Context) Logger(tool string, stderr io.Writer) (*diagnostic.Logger, error) {
 	console, _ := diagnostic.ParseLevel(c.ConsoleLevel)
 	file, _ := diagnostic.ParseLevel(c.FileLevel)
-	return diagnostic.Open(c.Root, tool, c.RunID, stderr, console, file, c.FileEnabled)
+	l,err:=diagnostic.Open(c.Root, tool, c.RunID, stderr, console, file, c.FileEnabled)
+	if l!=nil {
+		l.Log(diagnostic.Debug,"build=%s root=%q console=%s file=%s file_enabled=%t",buildinfo.String(),c.Root,c.ConsoleLevel,c.FileLevel,c.FileEnabled)
+		if l.Path!=""&&err==nil{l.Log(diagnostic.Info,"log=%q",l.Path)}
+	}
+	return l,err
 }
 
 // 親の共通実行情報を子プロセスへ引き継ぐ。

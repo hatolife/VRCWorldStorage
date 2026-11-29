@@ -114,7 +114,7 @@ func write(path string,w World,expected []byte)error{
 	if err:=safepath.Check(filepath.Dir(path));err!=nil{return err}
 	if expected==nil {
 		// 新規ファイルは既存ファイルを置き換えない。
-		return os.Link(f.Name(),path)
+		return safepath.PublishNew(f.Name(),path)
 	}
 	current,err:=read(path,w.ID)
 	if err!=nil{return err}

@@ -21,3 +21,18 @@ func TestRejectLinkedParent(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(outside, "new")); !os.IsNotExist(err) { t.Fatal("wrote outside root") }
 	if err := EnsureDir(filepath.Join(root, "normal", "new")); err != nil { t.Fatal(err) }
 }
+
+func TestPublishNew(t *testing.T) {
+	root:=t.TempDir()
+	stage:=filepath.Join(root,"stage")
+	target:=filepath.Join(root,"target")
+	if err:=os.WriteFile(stage,[]byte("new"),0600);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(target,[]byte("old"),0600);err!=nil{t.Fatal(err)}
+	if err:=PublishNew(stage,target);err==nil{t.Fatal("overwrote target")}
+	b,err:=os.ReadFile(target)
+	if err!=nil||string(b)!="old"{t.Fatal("target changed",err)}
+	if err:=os.Remove(target);err!=nil{t.Fatal(err)}
+	if err:=PublishNew(stage,target);err!=nil{t.Fatal(err)}
+	b,err=os.ReadFile(target)
+	if err!=nil||string(b)!="new"{t.Fatal("publication failed",err)}
+}

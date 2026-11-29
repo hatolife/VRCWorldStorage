@@ -15,6 +15,7 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/app"
 	"github.com/hatolife/VRCWorldStorage/internal/buildinfo"
 	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
+	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 )
 
 var commandPattern = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
@@ -28,6 +29,7 @@ func suffix() string {
 func Resolve(dir, name string) (string, error) {
 	if !commandPattern.MatchString(name) { return "", fmt.Errorf("invalid command name") }
 	path := filepath.Join(dir, "vrcws-"+name+suffix())
+	if err:=safepath.Check(path);err!=nil{return "",err}
 	info, err := os.Lstat(path)
 	if err != nil { return "", err }
 	if !info.Mode().IsRegular() { return "", fmt.Errorf("command is not a regular file") }
