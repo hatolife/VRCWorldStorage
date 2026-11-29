@@ -38,11 +38,10 @@ func Prepare(ctx context.Context,root,snapshot string,checkWorld func(context.Co
 	r.Baseline=BaselinePath(root)
 	dir:=filepath.Dir(r.Baseline)
 	if err:=safepath.EnsureDir(dir);err!=nil{return r,err}
-	lock:=filepath.Join(dir,".prepare.lock")
-	f,err:=os.OpenFile(lock,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600)
+	unlock,err:=lock(root)
 	if err!=nil{return r,err}
-	defer os.Remove(lock)
-	if err:=f.Close();err!=nil{return r,err}
+	defer unlock()
+	if j,err:=Pending(root);err!=nil{return r,err}else if j!=nil{return r,fmt.Errorf("未完了の同期記録があります。先に再開または復元してください。")}
 	base,err:=syncplan.LoadBaseline(r.Baseline)
 	if os.IsNotExist(err){
 		if err:=initialize(root,snap);err!=nil{return r,err}

@@ -475,7 +475,7 @@ func (s *suite) apiProbe()(string,error){
 
 // 認証情報は子の対話コンソールで入力する。親は状態と件数だけを検証する。
 func (s *suite) authSession()(string,error){
-	args:=[]string{"auth-session"}
+	args:=[]string{"auth-session","--read-only"}
 	if s.fetchImages{
 		if s.thumbnailFailed{return "live authentication not attempted after image failure",errSkip}
 		time.Sleep(2*time.Second)

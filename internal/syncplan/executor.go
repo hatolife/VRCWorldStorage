@@ -268,3 +268,10 @@ func(e Executor)Recover(ctx context.Context)(Journal,error){
 	err=e.execute(ctx,&j,&old)
 	return j,err
 }
+
+
+// LoadJournal は検証済みの中断記録を対話確認用に返す。
+func LoadJournal(path string)(Journal,error){
+	j,_,err:=readJournal(path)
+	return j,err
+}
