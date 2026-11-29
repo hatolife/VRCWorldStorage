@@ -36,20 +36,27 @@ func (u uiSession) request(method,action,origin string,form url.Values)(int,stri
 	return resp.StatusCode,string(data),resp.Header,err
 }
 
-func (s *suite) withUI(label,root string,check func(uiSession)error) error {
+func (s *suite) withUI(label,root string,check func(uiSession)error) (result error) {
 	ctx,cancel:=context.WithTimeout(context.Background(),45*time.Second)
 	defer cancel()
 	log,err:=os.Create(filepath.Join(s.dir,label+".stderr.txt"))
 	if err!=nil{return err}
 	defer log.Close()
-	cmd:=exec.CommandContext(ctx,s.exe,"--root",root,"--log-level","debug","--file-log-level","trace","--file-log=true","config","ui")
+	// 直接起動し、タイムアウト時にも待受プロセスが残らないようにする。
+	cmd:=exec.CommandContext(ctx,s.tool("config"),"--root",root,"--log-level","debug","--file-log-level","trace","--file-log=true","ui")
 	cmd.Env=s.env
 	cmd.Stderr=log
 	stdout,err:=cmd.StdoutPipe()
 	if err!=nil{return err}
 	if err:=cmd.Start();err!=nil{return err}
 	waited:=false
-	defer func(){if !waited{cancel();_ = cmd.Wait()}}()
+	var waitErr error
+	defer func(){
+		if !waited{cancel();waitErr=cmd.Wait()}
+		code:=0
+		if waitErr!=nil{code=1;if cmd.ProcessState!=nil&&cmd.ProcessState.ExitCode()>=0{code=cmd.ProcessState.ExitCode()}}
+		if err:=os.WriteFile(filepath.Join(s.dir,label+".exit.txt"),[]byte(fmt.Sprintf("ERRORLEVEL=%d\n",code)),0600);err!=nil&&result==nil{result=err}
+	}()
 	type line struct{value string;err error}
 	lines:=make(chan line,1)
 	go func(){
@@ -70,10 +77,10 @@ func (s *suite) withUI(label,root string,check func(uiSession)error) error {
 	if err:=check(session);err!=nil{return err}
 	code,_,_,err:=session.request("POST","stop",session.origin,url.Values{"token":{session.token}})
 	if err!=nil||code!=200{return fmt.Errorf("UI stop failed: HTTP %d",code)}
-	err=cmd.Wait()
+	waitErr=cmd.Wait()
 	waited=true
-	if err!=nil{return fmt.Errorf("UI process failed to stop normally")}
-	return os.WriteFile(filepath.Join(s.dir,label+".exit.txt"),[]byte("ERRORLEVEL=0\n"),0600)
+	if waitErr!=nil{return fmt.Errorf("UI process failed to stop normally")}
+	return nil
 }
 
 // HTTP で保存・再起動・リセット・終了を確認する。実ブラウザーの挙動は CI で別途検証する。

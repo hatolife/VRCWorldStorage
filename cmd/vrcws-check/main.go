@@ -122,11 +122,18 @@ func (s *suite) step(number,name string,f func()(string,error)){
 	fmt.Printf("[%s] %s: %s\n",number,r.Status,r.Detail)
 }
 
+func (s *suite) tool(name string) string {
+	return filepath.Join(filepath.Dir(s.exe),"vrcws-"+name+filepath.Ext(s.exe))
+}
+
 // 標準出力と診断を分け、子プロセスの実際の終了コードを保存する。
 func (s *suite) command(label,root string,args ...string)([]byte,error){
 	ctx,cancel:=context.WithTimeout(context.Background(),3*time.Minute)
 	defer cancel()
-	cmd:=exec.CommandContext(ctx,s.exe,append([]string{"--root",root,"--log-level","debug","--file-log-level","trace","--file-log=true"},args...)...)
+	// Doctor でディスパッチャを検証し、他はタイムアウト時に子を残さないため直接起動する。
+	target:=s.exe
+	if label!="01"{target=s.tool(args[0]);args=args[1:]}
+	cmd:=exec.CommandContext(ctx,target,append([]string{"--root",root,"--log-level","debug","--file-log-level","trace","--file-log=true"},args...)...)
 	cmd.Env=s.env
 	var stdout,stderr bytes.Buffer
 	cmd.Stdout=&stdout
@@ -197,8 +204,30 @@ func (s *suite) reuse()(string,error){
 		var r raw.ReuseResult
 		if err:=json.Unmarshal(b,&r);err!=nil{return "",err}
 		if r.Reused||r.Path!=path{return "",fmt.Errorf("current snapshot was not reused")}
+		// 明示した旧ビルドからのコピーを専用の合成ビルド配置で確認する。
+		m,p,err:=raw.Load(path)
+		if err!=nil{return "",err}
+		oldID:="v0.0.1.20000101-000000.0000001"
+		old:=filepath.Join(s.dir,"VRCWorldStorage."+oldID)
+		if err:=os.MkdirAll(filepath.Join(old,"_app"),0700);err!=nil{return "",err}
+		info:=map[string]string{"version":"v0.0.1","timestamp":"2000-01-01T00:00:00+09:00","commit":"0000001"+strings.Repeat("0",33),"identifier":oldID,"os":"windows","arch":"amd64"}
+		b,err=json.Marshal(info)
+		if err!=nil{return "",err}
+		if err:=os.WriteFile(filepath.Join(old,"_app","build-info.json"),b,0600);err!=nil{return "",err}
+		oldPath,err:=raw.Save(old,m,p)
+		if err!=nil{return "",err}
+		target:=filepath.Join(s.dir,"reuse")
+		if err:=os.MkdirAll(target,0700);err!=nil{return "",err}
+		b,err=s.command("06-copy-"+source,target,"raw-reuse","--source",source,"--from",old)
+		if err!=nil{return "",err}
+		if err:=json.Unmarshal(b,&r);err!=nil{return "",err}
+		if !r.Reused||r.From!=oldPath{return "",fmt.Errorf("previous snapshot was not copied")}
+		for _,name:=range []string{"manifest.json","favorites.json"}{
+			original,err:=os.ReadFile(filepath.Join(path,name));if err!=nil{return "",err}
+			for _,d:=range []string{oldPath,r.Path}{got,err:=os.ReadFile(filepath.Join(d,name));if err!=nil||!bytes.Equal(got,original){return "",fmt.Errorf("reused snapshot content mismatch")}}
+		}
 	}
-	return fmt.Sprintf("%d current snapshots reused; previous-build copying not tested",len(s.snapshots)),nil
+	return fmt.Sprintf("%d sources: current reuse and isolated previous-build copy verified",len(s.snapshots)),nil
 }
 
 func (s *suite) verify()(string,error){
@@ -292,7 +321,9 @@ func (s *suite) favorites()(string,error){
 	if err:=os.Mkdir(destDir,0700);err!=nil{return "",err}
 	moved:=filepath.Join(destDir,filepath.Base(original))
 	if err:=os.Rename(original,moved);err!=nil{return "",err}
-	if _,err:=s.command("10-diff",s.synthetic,"favorites","diff");err!=nil{return "",err}
+	b,err=s.command("10-diff",s.synthetic,"favorites","diff")
+	if err!=nil{return "",err}
+	if !bytes.Contains(b,[]byte(testID))||!bytes.Contains(b,[]byte("Local/Moved/")){return "",fmt.Errorf("move was not detected")}
 	if err:=os.WriteFile(original,content,0600);err!=nil{return "",err}
 	if _,err:=s.command("10-duplicate",s.synthetic,"favorites","scan");err==nil{return "",fmt.Errorf("duplicate was accepted")}else{var child childError;if !errors.As(err,&child)||child.code!=1{return "",err}}
 	if err:=os.Remove(original);err!=nil{return "",err}
