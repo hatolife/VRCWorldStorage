@@ -10,6 +10,60 @@ import tempfile
 import zipfile
 
 
+def json_stream(content):
+	decoder = json.JSONDecoder()
+	while content.strip():
+		content = content.lstrip()
+		value, end = decoder.raw_decode(content)
+		yield value
+		content = content[end:]
+
+
+def copy_licenses(repo, app, env):
+	# 配布 EXE が実際に依存するモジュールのライセンスを収集する。
+	packages = list(json_stream(subprocess.check_output(
+		["go", "list", "-deps", "-json", "./cmd/..."], cwd=repo, env=env, text=True, encoding="utf-8")))
+	target = app / "licenses"
+	target.mkdir()
+	goroot = Path(subprocess.check_output(["go", "env", "GOROOT"], cwd=repo, env=env, text=True).strip())
+	go_dir = target / "Go"
+	go_dir.mkdir()
+	for name in ("LICENSE", "PATENTS"):
+		shutil.copy2(goroot / name, go_dir / name)
+	modules = {}
+	for package in packages:
+		module = package.get("Module")
+		if not module or module.get("Main"):
+			continue
+		key = module["Path"] + "@" + module["Version"]
+		root = Path(module["Dir"])
+		dirs = modules.setdefault(key, (root, set()))[1]
+		directory = Path(package["Dir"])
+		while directory == root or root in directory.parents:
+			dirs.add(directory)
+			if directory == root:
+				break
+			directory = directory.parent
+	notice = ["Go standard library: licenses/Go/LICENSE, PATENTS", ""]
+	for key, (root, dirs) in sorted(modules.items()):
+		files = set()
+		for directory in dirs:
+			for path in directory.iterdir():
+				name = path.name.upper()
+				if path.is_file() and name.startswith(("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "PATENTS", "AUTHORS")):
+					files.add(path)
+		if not files:
+			raise RuntimeError(f"No license found: {key}")
+		notice.append(key)
+		for path in sorted(files):
+			dest = target / key / path.relative_to(root)
+			dest.parent.mkdir(parents=True, exist_ok=True)
+			shutil.copy2(path, dest)
+			notice.append("  " + dest.relative_to(app).as_posix())
+	(app / "THIRD-PARTY-NOTICES.txt").write_text("\n".join(notice) + "\n", encoding="utf-8")
+	print("\n".join(notice))
+
+
 def main():
 	repo = Path(__file__).resolve().parents[1]
 	sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
@@ -29,16 +83,33 @@ def main():
 			if cmd.is_dir() and (cmd / "main.go").exists():
 				subprocess.run(["go", "build", "-trimpath", "-ldflags", ldflags, "-o", str(app / (cmd.name + ".exe")), "./cmd/" + cmd.name], cwd=repo, env=env, check=True)
 		shutil.copy2(repo / "LICENSE", app / "LICENSE")
+		copy_licenses(repo, app, env)
+		# CI で解決済みの依存関係を確定するために出力する。
+		for name in ("go.mod", "go.sum"):
+			print("BEGIN " + name)
+			print((repo / name).read_text(encoding="utf-8").rstrip())
+			print("END " + name)
 		shutil.copytree(repo / "docs", app / "docs")
 		(app / "build-info.json").write_text(json.dumps({"version": version, "timestamp": stamp.isoformat(), "commit": sha, "os": "windows", "arch": "amd64", "identifier": identifier}, indent="\t") + "\n", encoding="utf-8")
 		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility.\nRun 01 - doctor.bat to inspect the environment. Run 02 - config-init.bat to create settings. Run 03 - config-ui.bat and open the printed URL.\n", encoding="utf-8")
 		(root / "01 - doctor.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." doctor\r\nexit /b %errorlevel%\r\n')
 		(root / "02 - config-init.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." config init\r\nexit /b %errorlevel%\r\n')
 		(root / "03 - config-ui.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." config ui\r\nexit /b %errorlevel%\r\n')
+		for number, command, arguments in ((4, "vrcx-export", "%*"), (5, "vrcx0-export", "--db %*"), (6, "raw-reuse", "%*"), (7, "raw", "verify %*"), (8, "archive-import", "%*")):
+			bat = f'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." {command} {arguments}\r\nexit /b %errorlevel%\r\n'
+			(root / f"{number:02} - {command}.bat").write_bytes(bat.encode("ascii"))
+		shutil.copy2(repo / "docs" / "initial" / "operations.md", root / "USAGE.md")
 		with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as z:
 			for path in sorted(root.rglob("*")):
 				if path.is_file():
 					z.write(path, path.relative_to(root).as_posix())
+	with zipfile.ZipFile(target) as z:
+		names = set(z.namelist())
+		for expected in ("_app/THIRD-PARTY-NOTICES.txt", "_app/licenses/Go/LICENSE", "_app/vrcws-vrcx0-export.exe", "USAGE.md", "08 - archive-import.bat"):
+			if expected not in names:
+				raise RuntimeError(f"Missing package entry: {expected}")
+		if z.testzip() is not None:
+			raise RuntimeError("Corrupt package")
 	print(target)
 
 

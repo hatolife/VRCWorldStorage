@@ -1,0 +1,29 @@
+# 初期開発 ZIP の操作手順
+
+展開先のフォルダごとにデータを独立保存する。コマンド例は展開先の cmd.exe から実行する。すべてローカル処理であり、VRChat API には接続しない。
+
+| BAT | 操作 |
+| --- | --- |
+| 01 - doctor.bat | 環境確認 |
+| 02 - config-init.bat | 設定・作業領域の初期化 |
+| 03 - config-ui.bat | 表示されたループバック URL をブラウザーで開く |
+| 04 - vrcx-export.bat | VRCX 標準 DB 取得。引数に --db または --data-dir も指定可能 |
+| 05 - vrcx0-export.bat | VRCX-0.sqlite3 をドロップして読み取る |
+| 06 - raw-reuse.bat | 過去ビルド原本を再利用 |
+| 07 - raw.bat | 原本フォルダをドロップして検証 |
+| 08 - archive-import.bat | 原本フォルダをドロップしてワールド情報を保存 |
+
+```bat
+_app\vrcws.exe vrcx-export --db "D:\VRCX\VRCX.sqlite3"
+_app\vrcws.exe vrcx-export --data-dir "D:\VRCX"
+_app\vrcws.exe vrcx0-export --db "D:\VRCX-0\VRCX-0.sqlite3"
+_app\vrcws.exe raw-reuse --source vrcx0
+_app\vrcws.exe raw verify "data\raw\vrcx\<snapshot-id>"
+_app\vrcws.exe archive-import "data\raw\vrcx\<snapshot-id>"
+```
+
+取得・再利用は原本フォルダのパスを stdout に JSON で返す。検証・取り込みにはそのパスを指定する。ファイルは data/worlds/<world-id>/world.json に保存する。お気に入りフォルダの編集・生成、画像保存、公式同期は未実装。
+
+診断は stderr と data/logs/<run-id>/ に保存する。設定でレベルを個別に変更可能。成功は 0、失敗は非 0。異常終了で .lock が残った場合は他の実行がないことを確認してから該当ロックを手動削除し、再実行する。.staging-* は原本候補にならない。保存済み原本・world.json は削除しない。新規 world.json の競合保護にはハードリンクを使用するため、対応ファイルシステム（Windows では NTFS 等）が必要。非対応時は安全に停止する。
+
+VRCX/VRCX-0 はローカル DB 内の登録情報のみを取得する。空グループ・公式お気に入り全件・実機固有の配置は保証しない。個人データ・ログを公開リポジトリへ送信しない。
