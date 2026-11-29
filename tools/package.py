@@ -62,6 +62,12 @@ def copy_licenses(repo, app, env):
 			notice.append("  " + dest.relative_to(app).as_posix())
 	(app / "THIRD-PARTY-NOTICES.txt").write_text("\n".join(notice) + "\n", encoding="utf-8")
 	print("\n".join(notice))
+	# CI から実際の配布ライセンス原文を確認できるようにする。
+	for path in sorted(target.rglob("*")):
+		if path.is_file() and path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "PATENTS")):
+			print("BEGIN LICENSE " + path.relative_to(target).as_posix())
+			print(path.read_text(encoding="utf-8", errors="replace"))
+			print("END LICENSE " + path.relative_to(target).as_posix())
 
 
 def main():
@@ -106,6 +112,20 @@ def main():
 				raise RuntimeError(f"Missing package entry: {expected}")
 		if z.testzip() is not None:
 			raise RuntimeError("Corrupt package")
+	if os.name == "nt":
+		with tempfile.TemporaryDirectory() as tmp:
+			# 展開先とカレントディレクトリが異なる状態で BAT を実行する。
+			root = Path(tmp) / "展開先 with spaces"
+			with zipfile.ZipFile(target) as z:
+				z.extractall(root)
+			env = {k: v for k, v in os.environ.items() if not k.startswith("VRCWS_")}
+			for name in ("01 - doctor.bat", "02 - config-init.bat"):
+				result = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / name)], cwd=tmp, env=env, capture_output=True, encoding="utf-8", check=True)
+				if name.startswith("01") and Path(json.loads(result.stdout)["root"]).resolve() != root.resolve():
+					raise RuntimeError("Incorrect BAT working root")
+			if not (root / "data" / "config.json").is_file():
+				raise RuntimeError("BAT did not initialize configuration")
+			print("Extracted ZIP BAT smoke test passed")
 	print(target)
 
 
