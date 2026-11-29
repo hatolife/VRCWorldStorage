@@ -1,0 +1,101 @@
+package config
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
+)
+
+type Log struct {
+	ConsoleLevel string `json:"consoleLevel"`
+	FileLevel string `json:"fileLevel"`
+	FileEnabled bool `json:"fileEnabled"`
+}
+
+type Config struct {
+	SchemaVersion int `json:"schemaVersion"`
+	Log Log `json:"log"`
+}
+
+type Snapshot struct {
+	Config Config
+	Revision string
+}
+
+func Default() Config {
+	return Config{SchemaVersion: 1, Log: Log{ConsoleLevel: "info", FileLevel: "trace", FileEnabled: true}}
+}
+
+func Path(root string) string { return filepath.Join(root, "data", "config.json") }
+
+// 未知のキーや非対応スキーマを黙って読み飛ばさない。
+func Decode(data []byte) (Config, error) {
+	c := Default()
+	var required struct { SchemaVersion int `json:"schemaVersion"` }
+	if err := json.Unmarshal(data, &required); err != nil { return c, fmt.Errorf("invalid config JSON") }
+	if required.SchemaVersion != 1 { return c, fmt.Errorf("unsupported config schema") }
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&c); err != nil { return c, fmt.Errorf("invalid config fields") }
+	if err := d.Decode(new(any)); err != io.EOF { return c, fmt.Errorf("trailing config data") }
+	return c, Validate(c)
+}
+
+func Validate(c Config) error {
+	if c.SchemaVersion != 1 { return fmt.Errorf("unsupported config schema") }
+	if _, err := diagnostic.ParseLevel(c.Log.ConsoleLevel); err != nil { return fmt.Errorf("invalid console level") }
+	if _, err := diagnostic.ParseLevel(c.Log.FileLevel); err != nil { return fmt.Errorf("invalid file level") }
+	return nil
+}
+
+func revision(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// 設定が存在しない場合は書き込まず既定値を返す。
+func Load(root string) (Snapshot, error) {
+	data, err := os.ReadFile(Path(root))
+	if errors.Is(err, os.ErrNotExist) { return Snapshot{Default(), "missing"}, nil }
+	if err != nil { return Snapshot{}, err }
+	c, err := Decode(data)
+	return Snapshot{c, revision(data)}, err
+}
+
+// 同時実行する本ツールの保存を排他し、既存の編集内容を検査してから置換する。
+func Save(root string, c Config, expected string) error {
+	if err := Validate(c); err != nil { return err }
+	path := Path(root)
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0700); err != nil { return err }
+	lock := path + ".lock"
+	handle, err := os.OpenFile(lock, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil { return fmt.Errorf("config lock: %w", err) }
+	defer os.Remove(lock)
+	if err := handle.Close(); err != nil { return err }
+	current, err := Load(root)
+	if err != nil { return err }
+	if current.Revision != expected { return fmt.Errorf("config changed; reload before saving") }
+	data, err := json.MarshalIndent(c, "", "\t")
+	if err != nil { return err }
+	data = append(data, '\n')
+	tmp, err := os.CreateTemp(dir, ".config-*.tmp")
+	if err != nil { return err }
+	defer os.Remove(tmp.Name())
+	if _, err = tmp.Write(data); err != nil { tmp.Close(); return err }
+	if err = tmp.Sync(); err != nil { tmp.Close(); return err }
+	if err = tmp.Close(); err != nil { return err }
+	// 外部エディターによる変更も置換直前に再確認する。
+	current, err = Load(root)
+	if err != nil { return err }
+	if current.Revision != expected { return fmt.Errorf("config changed before replacement") }
+	return os.Rename(tmp.Name(), path)
+}

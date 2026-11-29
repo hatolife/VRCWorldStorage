@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
+	"github.com/hatolife/VRCWorldStorage/internal/config"
 )
 
 type Context struct {
@@ -65,6 +66,14 @@ parsed:
 	abs, err := filepath.Abs(c.Root)
 	if err != nil { return c, nil, err }
 	c.Root = abs
+	snapshot, err := config.Load(c.Root)
+	if err != nil { return c, nil, fmt.Errorf("load config: %w", err) }
+	// 明示 CLI、親プロセスの設定、保存済み設定、既定値の順で優先する。
+	seen := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { seen[f.Name] = true })
+	if !seen["log-level"] && os.Getenv("VRCWS_CONSOLE_LEVEL") == "" { c.ConsoleLevel = snapshot.Config.Log.ConsoleLevel }
+	if !seen["file-log-level"] && os.Getenv("VRCWS_FILE_LEVEL") == "" { c.FileLevel = snapshot.Config.Log.FileLevel }
+	if !seen["file-log"] && os.Getenv("VRCWS_FILE_ENABLED") == "" { c.FileEnabled = snapshot.Config.Log.FileEnabled }
 	if _, err := diagnostic.ParseLevel(c.ConsoleLevel); err != nil { return c, nil, err }
 	if _, err := diagnostic.ParseLevel(c.FileLevel); err != nil { return c, nil, err }
 	return c, args[i:], nil
