@@ -174,3 +174,7 @@ data/recovery/favorites/ 等に、最後に確定された正常な分類 curren
 Git は任意。永続データとお気に入りを管理可能にし、生成物・実行ログ・ロック・認証情報は除外できるようにする。ユーザーデータは開発リポジトリに含めない。Git 未導入でも動作する。同期状態・復旧情報の復元時は必ずリモートを再取得する。
 
 将来の HTML レポートはローカル画像と保存情報から再生成できる静的な閲覧用成果物とする。公式サイトから取得した HTML 原本とは区別する。API 由来のテキストを HTML に埋め込む際はエスケープする。
+
+### C02 の初回画像形式
+
+`data/worlds/<id>/images/thumbnail/` および `images/image/` に `record.json`（schemaVersion: 1、format: png/jpeg、sha256、acquiredAt）と `original.png` または `original.jpeg` を保存する。原本バイトは変更しない。PNG/JPEG のみ、32 MiB・16 Mi ピクセルまで。最初の正常な画像は不変とし、同一ハッシュは再利用、異なる画像による上書きは拒否。生成 ICO は `data/cache/icons/<id>.ico`。明示更新とネットワーク由来の取得情報は後続作業。

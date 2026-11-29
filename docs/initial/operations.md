@@ -29,3 +29,12 @@ _app\vrcws.exe archive-import "data\raw\vrcx\<snapshot-id>"
 設定 UI の import.vrcxPath / import.vrcx0Path に DB の絶対パスを保存できる。CLI の明示指定を優先し、VRCX は未指定時に標準配置を使用する。VRCX-0 は明示指定または保存設定が必要。正本のスキーマは 2。以前のスキーマの正本を自動移行せず、新しい作業ルートに原本から再取り込みする。旧正本・個人メモを消去しない。
 
 VRCX/VRCX-0 はローカル DB 内の登録情報のみを取得する。空グループ・公式お気に入り全件・実機固有の配置は保証しない。個人データ・ログを公開リポジトリへ送信しない。
+
+## 画像のローカル保存（C02）
+
+```bat
+_app\vrcws.exe image save WORLD_ID thumbnail "D:\image.png"
+_app\vrcws.exe image icon WORLD_ID
+```
+
+既存の world.json がある ID に対して PNG/JPEG を実体検証し、data/worlds/<id>/images/<kind>/ に原本と SHA-256・保存日時・形式を記録する。kind は thumbnail または image。最初の正常な画像は変更しない。同一画像の再保存は無操作。ICO は 64×64 の PNG 内包形式で data/cache/icons/<id>.ico に再生成する。画像のネットワーク取得、最新画像の明示更新、Explorer 表示の実機確認は未完了。
