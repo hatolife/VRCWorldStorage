@@ -109,6 +109,8 @@ def main():
 			write_bat(root / f"{number:02} - {command}.bat", f'"%~dp0_app\\vrcws.exe" --root "%~dp0." {invocation} {arguments}'.rstrip())
 		write_bat(root / "05 - vrcx0-export.bat", 'if "%~1"=="" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export --db "%~1"\n)')
 		write_bat(root / "00 - check-all.bat", '"%~dp0_app\\\\vrcws.exe" --root "%~dp0." check')
+		write_bat(root / "12 - prepare-local.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." prepare-local %*')
+		write_bat(root / "13 - open-favorites.bat", 'if exist "%~dp0favorites\\." (\n\tstart "" "%~dp0favorites"\n) else (\n\t>&2 echo Run 12 - prepare-local.bat first.\n\tcmd /c exit 1\n)')
 		(root / "USAGE.md").write_text((repo / "docs" / "initial" / "operations.md").read_text(encoding="utf-8").replace("(real-machine-check.md)", "(CHECK.md)"), encoding="utf-8")
 		(root / "CHECK.md").write_text((repo / "docs" / "initial" / "real-machine-check.md").read_text(encoding="utf-8").replace("(operations.md)", "(USAGE.md)"), encoding="utf-8")
 		with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as z:
@@ -121,7 +123,7 @@ def main():
 			if expected not in names:
 				raise RuntimeError(f"Missing package entry: {expected}")
 		bats = [name for name in names if name.endswith(".bat")]
-		assert len(bats) == 12
+		assert len(bats) == 14
 		for name in bats:
 			content = z.read(name)
 			assert content.startswith(BAT_HEADER.replace("\n", "\r\n").encode("ascii"))
