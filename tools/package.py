@@ -94,7 +94,7 @@ def main():
 		copy_licenses(repo, app, env)
 		shutil.copytree(repo / "docs", app / "docs")
 		(app / "build-info.json").write_text(json.dumps({"version": version, "timestamp": stamp.isoformat(), "commit": sha, "os": "windows", "arch": "amd64", "identifier": identifier}, indent="\t") + "\n", encoding="utf-8")
-		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility.\nRun 01 - doctor.bat to inspect the environment. Run 02 - config-init.bat to create settings. Run 03 - config-ui.bat and open the printed URL.\n", encoding="utf-8")
+		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility.\nRun 01 - doctor.bat to inspect the environment. Run 02 - config-init.bat to create settings. Run 03 - config-ui.bat and open the printed URL.\nSee CHECK.md for the real-machine checklist and USAGE.md for commands.\n", encoding="utf-8")
 		(root / "01 - doctor.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." doctor\r\nexit /b %errorlevel%\r\n')
 		(root / "02 - config-init.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." config init\r\nexit /b %errorlevel%\r\n')
 		(root / "03 - config-ui.bat").write_bytes(b'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." config ui\r\nexit /b %errorlevel%\r\n')
@@ -102,14 +102,15 @@ def main():
 			bat = f'@echo off\r\n"%~dp0_app\\vrcws.exe" --root "%~dp0." {command} {arguments}\r\nexit /b %errorlevel%\r\n'
 			(root / f"{number:02} - {command}.bat").write_bytes(bat.encode("ascii"))
 		(root / "05 - vrcx0-export.bat").write_bytes(b'@echo off\r\nif "%~1"=="" (\r\n  "%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export\r\n) else (\r\n  "%~dp0_app\\vrcws.exe" --root "%~dp0." vrcx0-export --db "%~1"\r\n)\r\nexit /b %errorlevel%\r\n')
-		shutil.copy2(repo / "docs" / "initial" / "operations.md", root / "USAGE.md")
+		(root / "USAGE.md").write_text((repo / "docs" / "initial" / "operations.md").read_text(encoding="utf-8").replace("(real-machine-check.md)", "(CHECK.md)"), encoding="utf-8")
+		(root / "CHECK.md").write_text((repo / "docs" / "initial" / "real-machine-check.md").read_text(encoding="utf-8").replace("(operations.md)", "(USAGE.md)"), encoding="utf-8")
 		with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as z:
 			for path in sorted(root.rglob("*")):
 				if path.is_file():
 					z.write(path, path.relative_to(root).as_posix())
 	with zipfile.ZipFile(target) as z:
 		names = set(z.namelist())
-		for expected in ("_app/THIRD-PARTY-NOTICES.txt", "_app/licenses/Go/LICENSE", "_app/vrcws-vrcx0-export.exe", "USAGE.md", "08 - archive-import.bat"):
+		for expected in ("_app/THIRD-PARTY-NOTICES.txt", "_app/licenses/Go/LICENSE", "_app/vrcws-vrcx0-export.exe", "USAGE.md", "CHECK.md", "08 - archive-import.bat", "09 - image.bat", "10 - favorites.bat", "11 - mock.bat", "_app/vrcws-image.exe", "_app/vrcws-favorites.exe", "_app/vrcws-mock.exe"):
 			if expected not in names:
 				raise RuntimeError(f"Missing package entry: {expected}")
 		if z.testzip() is not None:
@@ -130,8 +131,8 @@ def main():
 			print("Extracted ZIP BAT smoke test passed")
 			# 実際の配布 EXE を使用し、合成 DB から分類復元まで試験する。
 			exe = root / "_app" / "vrcws.exe"
-			def run(*args):
-				p = subprocess.run([str(exe), "--root", str(root), *args], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120)
+			def run(*args, work_root=root):
+				p = subprocess.run([str(exe), "--root", str(work_root), *args], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=120)
 				if p.returncode:
 					raise RuntimeError(f"{args}: {p.stderr}")
 				return json.loads(p.stdout)
@@ -139,10 +140,10 @@ def main():
 			id1 = "wrld_00000000-0000-0000-0000-000000000001"
 			with closing(sqlite3.connect(db)) as conn, conn:
 				conn.executescript("""
-				CREATE TABLE favorite_world(id INTEGER PRIMARY KEY,created_at TEXT,world_id TEXT,group_name TEXT);
+				CREATE TABLE favorite_world(id INTEGER PRIMARY KEY,created_at TEXT,world_id TEXT,group_name TEXT,sort_order INTEGER);
 				CREATE TABLE cache_world(id TEXT PRIMARY KEY,added_at TEXT,author_id TEXT,author_name TEXT,created_at TEXT,description TEXT,image_url TEXT,name TEXT,release_status TEXT,thumbnail_image_url TEXT,updated_at TEXT,version INTEGER);
 				""")
-				conn.execute("INSERT INTO favorite_world VALUES(1,NULL,?,?)", (id1, "景観"))
+				conn.execute("INSERT INTO favorite_world VALUES(1,NULL,?,?,0)", (id1, "景観"))
 				conn.execute("INSERT INTO cache_world(id,name) VALUES(?,?)", (id1, "星空"))
 			before = db.read_bytes()
 			snapshot = run("vrcx-export", "--db", str(db))["path"]
@@ -151,6 +152,26 @@ def main():
 			plan = run("favorites", "import-plan", snapshot)
 			run("favorites", "import-apply", snapshot, plan["digest"])
 			assert len(run("favorites", "scan")["entries"]) == 1
+			# 別取得元との重複は計画段階で検出する。
+			snapshot0 = run("vrcx0-export", "--db", str(db))["path"]
+			run("raw", "verify", snapshot0)
+			run("archive-import", snapshot0)
+			assert run("favorites", "import-plan", snapshot0)["conflicts"]
+			# 旧ビルドからの原本再利用を隔離した作業ルートで確認する。
+			old_id = "v0.0.1.20000101-000000.0000001"
+			old = Path(tmp) / ("VRCWorldStorage." + old_id)
+			(old / "_app").mkdir(parents=True)
+			(old / "_app" / "build-info.json").write_text(json.dumps({"version": "v0.0.1", "timestamp": "2000-01-01T00:00:00+09:00", "commit": "0000001" + "0" * 33, "identifier": old_id, "os": "windows", "arch": "amd64"}), encoding="utf-8")
+			old_snapshot = old / "data" / "raw" / "vrcx" / Path(snapshot).name
+			shutil.copytree(snapshot, old_snapshot)
+			reuse_root = Path(tmp) / "reuse test"
+			reuse_root.mkdir()
+			reused = run("raw-reuse", "--from", str(old), "--source", "vrcx", work_root=reuse_root)
+			assert reused["reused"]
+			run("raw", "verify", reused["path"], work_root=reuse_root)
+			for name in ("manifest.json", "favorites.json"):
+				assert (Path(reused["path"]) / name).read_bytes() == (Path(snapshot) / name).read_bytes()
+				assert (old_snapshot / name).read_bytes() == (Path(snapshot) / name).read_bytes()
 			shortcut = next((root / "favorites" / "Local").rglob("*.url"))
 			shortcut.unlink()
 			assert run("favorites", "diff")["warning"]
@@ -165,6 +186,15 @@ def main():
 			assert result["Verified"] and result["Recovered"] and result["Worlds"] == 2 and result["Operations"] == 4
 			assert (Path(result["Root"]) / "data" / "sync" / "mock-journal.json").is_file()
 			run("raw", "verify", result["Snapshot"])
+			assert (Path(result["Root"]) / "data" / "sync" / "verified-baseline.json").is_file()
+			# 模擬試験の合成 PNG を使い、配布画像 EXE と既存参照修復を確認する。
+			image = Path(result["Root"]) / "data" / "worlds" / id1 / "images" / "thumbnail" / "original.png"
+			run("image", "save", id1, "thumbnail", str(image))
+			icon = Path(run("image", "icon", id1))
+			assert icon.is_file()
+			run("favorites", "repair-icons", "--apply")
+			assert str(icon) in shortcut.read_text(encoding="utf-8")
+			assert not run("favorites", "unassigned")
 			assert len(run("favorites", "scan")["entries"]) == 1
 			print("Extracted ZIP end-to-end offline and mock workflow passed")
 	print(target)

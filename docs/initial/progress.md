@@ -13,23 +13,21 @@
 | B03 | DONE（合成 DB 範囲） | VRCX-0 v2.35.0 上流スキーマ調査、独立 CLI、登録順保持、合成 fixture。実機確認は F01。 |
 | B04 | DONE（自動試験範囲） | 旧ビルド降順探索、破損候補除外、現在の原本を優先、排他、中断時の残留領域を無視、既存原本不変、確定直前キャンセルと再実行試験。 |
 | C01 | DONE（自動試験範囲） | world.json v2、初回情報・項目ごとの取得元・欠落/空値区別・お気に入り経験・登録日時、古い原本の再取り込み、未知項目拒否、メモ非変更。 |
-| C02 | IN PROGRESS | ローカル PNG/JPEG の初回画像保存・ハッシュ検証・ICO 再生成と合成試験を追加。初回保存の CI 成功。明示的な最新画像更新は初期後の候補。Explorer 確認は F01。 |
-| C03 | IN PROGRESS | Local の新規ショートカット生成、二領域走査、グループ対応、Windows 名制約、ID 重複検出を追加。CI 成功。アイコン参照修復・未所属列挙を追加し最新 CI 要確認。Explorer は F01。 |
-| C04 | DONE（自動試験範囲） | 構造検証と ID 単位の差分・大規模変更判定を追加。基準永続化と CLI を C05 で追加、CI 成功。 |
-
-| C05 | IN PROGRESS | JST 日付による正常世代の永続化、差分警告、復元プレビューと適用、復元前退避、メモ保護を追加。CI 成功。欠落ディレクトリ復元・中断注入を追加し最新 CI 要確認。重複・不正 URL は修正まで停止。 |
+| C02 | DONE（自動試験範囲） | PNG/JPEG の初回画像保存・ハッシュ検証・64px ICO 再生成。最新画像の明示更新は初期後の候補。Explorer は F01。 |
+| C03 | DONE（自動試験範囲） | Local の参照生成、二領域走査、グループ対応、名前制約、重複検出、アイコン修復・未所属列挙。Explorer は F01。 |
+| C04 | DONE（自動試験範囲） | 構造検証、ID 差分、大規模変更警告、基準永続化、CLI。 |
+| C05 | DONE（自動試験範囲） | JST の正常世代、復元プレビュー・適用、退避、メモ保護、欠落ディレクトリ復元・中断注入。重複・不正 URL は修正まで停止。 |
+| C06 | DONE（補助原本・模擬範囲） | VRCX/VRCX-0 専用 Local 範囲、計画ダイジェスト、競合停止、退避、再実行、模擬公式原本取り込み。 |
 | D01 | DONE（公開資料調査範囲） | 2026-10-06 版 Creator Guidelines と非公式 API を再確認。適合する認証経路は未確定のため実サービスは無効。 |
-| D02 | DONE（模擬範囲） | RemoteClient、数値ループバック限定 HTTP、800 件の合成ページングと認証・429 異常を追加。CI 成功。 |
-| D03 | DONE（模擬範囲） | Base/Remote/Desired の純粋計画、アカウント・グループ・容量・取得可否の保護、満杯循環と競合試験を追加。CI 成功。 |
-| D04 | IN PROGRESS | 操作前ジャーナル、適用後再取得、応答不明時の照合、明示再開・元所属復元、429/503 故障注入試験を追加。単体・模擬 demo 統合 CI 成功。 |
-| C06 | IN PROGRESS | VRCX/VRCX-0 の専用 Local 範囲、計画ダイジェスト、競合停止、退避と再実行を追加。補助原本・模擬公式原本取り込み CI 成功。 |
-
-| D05 | IN PROGRESS | 模擬原本取得、取得不可の記録、画像取得と正本保存を追加。基本 CI 成功。画像取得の中断再開試験を追加、最新 CI 要確認。 |
-| E01 | IN PROGRESS | 展開 ZIP の合成 DB 取り込み・分類・復元・模擬同期試験を追加。CI 要確認。 |
-| E02 | IN PROGRESS | 実機確認手順・期待結果・ログ収集・マスク方針を作成。E01 の結果確認待ち。 |
-| F01 | BLOCKED | 実機と実 DB が必要。 |
-| F02–F04 | BLOCKED | 適合する認証経路・実機・明示書き込み許可が必要。 |
-| F05 | BLOCKED | G1/G2 の結果が必要。Git 連携は任意。 |
+| D02 | DONE（模擬範囲） | RemoteClient、ループバック限定 HTTP、800 件ページング、認証・429 異常。 |
+| D03 | DONE（模擬範囲） | Base/Remote/Desired、アカウント・グループ・容量・取得可否の保護、満杯循環、競合試験。 |
+| D04 | DONE（模擬範囲） | 操作前ジャーナル、適用後再取得、永続同期基準、応答不明時照合、明示再開・元所属復元、429/401/403/503・中断試験。 |
+| D05 | DONE（模擬範囲） | 模擬原本、取得不可の記録、画像取得・正本保存・中断再開。 |
+| E01 | DONE（自動試験範囲） | 展開 ZIP の合成 DB 取り込み・分類・復元・模擬同期試験、公開成功。配布試験の追加分は当該コミットの CI を確認する。 |
+| E02 | DONE（資料・自動試験範囲） | 実機確認手順・期待結果・ログ収集・マスク方針。ZIP 直下にも CHECK.md と USAGE.md を配置。 |
+| F01 | BLOCKED | Windows Explorer・利用者の実 DB・実機環境が必要。G1 の確認手順を用意済み。 |
+| F02–F04 | BLOCKED | 適合する認証経路・実サービス・明示書き込み許可が必要。実サービス接続は無効。 |
+| F05 | BLOCKED | G1/G2 の結果が必要。Git 連携は任意であり初期の自動試験には不要。 |
 
 ## CI の確認記録
 
@@ -49,7 +47,8 @@
 - 46214924491、46215519542、46215657524、46215806749、46215971259、46216046721、46216199488、46216320591: 開始時および C02〜C06、D01〜D04 の段階的 CI 全ジョブ成功。
 
 - [46216644237](https://github.com/hatolife/VRCWorldStorage/actions/runs/46216644237)、[46216724616](https://github.com/hatolife/VRCWorldStorage/actions/runs/46216724616): 模擬原本・画像・同期統合の全ジョブ成功。
-- [46216835724](https://github.com/hatolife/VRCWorldStorage/actions/runs/46216835724): Windows/Linux 試験成功、展開 ZIP の BAT・オフライン・模擬同期の全操作成功。ただし Python sqlite3 の context manager が接続を閉じないため、試験用 DB の一時ディレクトリ削除で WinError 32。closing による明示クローズを追加、再検証する。
+- [46216835724](https://github.com/hatolife/VRCWorldStorage/actions/runs/46216835724): Windows/Linux 試験成功、展開 ZIP の BAT・オフライン・模擬同期の全操作成功。ただし Python sqlite3 の context manager が接続を閉じないため、試験用 DB の一時ディレクトリ削除で WinError 32。closing による明示クローズを追加して修正。
+- [46217118300](https://github.com/hatolife/VRCWorldStorage/actions/runs/46217118300) (71f5201)、[46217257265](https://github.com/hatolife/VRCWorldStorage/actions/runs/46217257265) (710d5fc)、[46217350530](https://github.com/hatolife/VRCWorldStorage/actions/runs/46217350530) (9e46cb5): 全ジョブ成功・ZIP 公開。最新の配布試験拡張は [Actions](https://github.com/hatolife/VRCWorldStorage/actions) で当該 SHA の結果を確認する。
 
 ## 残る検証・制約
 
@@ -57,6 +56,6 @@
 - F01（BLOCKED）: 利用者の実 VRCX/VRCX-0 DB、実機固有の配置やスキーマ差。合成試験は実データの代替確認であり同一ではない。VRCX-0 は DB パスを明示または保存設定する。空グループ・公式側の完全性は保証しない。
 - C02/C03/C05/D05: 初回画像保持・ICO・アイコン修復・欠落ディレクトリ復元・取得済み画像の検証後再利用を実装。重複・不正 URL は無断変更せず停止。物理電源断・非協調編集の耐久性には制約がある。明示最新画像更新は初期後の候補。実サービスは無効。
 - 第三者ライセンス: 依存モジュールのライセンス・著作権等の原文を ZIP に同梱する処理と梱包試験は成功。実際の同梱原文を確認し、[dependency-licenses.md](dependency-licenses.md) に記録。
-- 再開点: E01 の ZIP 結合試験の修正後 CI と release の確認。通常の自動試験での A03/B04 の完了条件は確認済み。非協調プロセス・物理電源断に関する制約を残す。実機の検証は F01 にまとめる。
+- 再開点: 最新 CI 全ジョブ成功と当該 SHA の Release 公開を確認後、[実機確認手順](real-machine-check.md) の G1 を実施する。実サービスは適合する認証経路確定後に個別に検証し、書き込みは G2 の明示許可後に限定する。
 
 操作方法は [operations.md](operations.md)、保存形式は [data-format.md](data-format.md)、VRCX-0 調査は [vrcx0-import.md](../research/vrcx0-import.md)。

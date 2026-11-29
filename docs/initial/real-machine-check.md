@@ -19,6 +19,10 @@ GitHub Releases の最新の成功済み開発 ZIP を新規フォルダへ展�
 
 BAT に引数を渡す操作は cmd.exe から実行し、パスは二重引用符で囲む。各コマンドの正確な引数は [operations.md](operations.md) を参照。アイコンの実表示、Explorer のドラッグ移動、日本語/空白/長いパス、VRCX の実データ件数やグループ名を確認する。模擬試験の結果は実 API の適合性を示さない。
 
+## 追加確認（過去ビルドがある場合）
+
+過去ビルドの原本がある場合、`06 - raw-reuse.bat --source vrcx`（VRCX-0 は `vrcx0`）で候補を確認する。明示指定は `--from "過去ビルドのフォルダ"`。現在側に正常原本があれば優先し、過去側を変更しない。新規フォルダでの確認を推奨する。
+
 ## 報告・診断
 
 成功・失敗した番号、Windows 版、VRCX/VRCX-0 版、build-info.json の identifier、コマンドと終了コード、期待結果との差を記録する。data/logs/<run-id>/ のディスパッチャと個別 EXE のログを確認し、必要箇所を抽出する。必要に応じて `_app\vrcws.exe --log-level debug --file-log-level trace COMMAND` で再現する。実 DB、設定原本、個人メモ、ワールド一覧、認証情報、Cookie、トークンを送らない。ログに含まれるユーザー名・絶対パス・ワールド ID などは共有前にマスクする。

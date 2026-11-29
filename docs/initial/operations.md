@@ -12,6 +12,9 @@
 | 06 - raw-reuse.bat | 過去ビルド原本を再利用 |
 | 07 - raw.bat | 原本フォルダをドロップして検証 |
 | 08 - archive-import.bat | 原本フォルダをドロップしてワールド情報を保存 |
+| 09 - image.bat | 画像保存・ICO 生成（引数指定） |
+| 10 - favorites.bat | 分類操作・検証・復元（引数指定） |
+| 11 - mock.bat | 隔離された模擬同期・故障復旧試験 |
 
 ```bat
 _app\vrcws.exe vrcx-export --db "D:\VRCX\VRCX.sqlite3"
@@ -37,7 +40,7 @@ _app\vrcws.exe image save WORLD_ID thumbnail "D:\image.png"
 _app\vrcws.exe image icon WORLD_ID
 ```
 
-既存の world.json がある ID に対して PNG/JPEG を実体検証し、data/worlds/<id>/images/<kind>/ に原本と SHA-256・保存日時・形式を記録する。kind は thumbnail または image。最初の正常な画像は変更しない。同一画像の再保存は無操作。ICO は 64×64 の PNG 内包形式で data/cache/icons/<id>.ico に再生成する。画像のネットワーク取得、最新画像の明示更新、Explorer 表示の実機確認は未完了。
+既存の world.json がある ID に対して PNG/JPEG を実体検証し、data/worlds/<id>/images/<kind>/ に原本と SHA-256・保存日時・形式を記録する。kind は thumbnail または image。最初の正常な画像は変更しない。同一画像の再保存は無操作。ICO は 64×64 の PNG 内包形式で data/cache/icons/<id>.ico に再生成する。模擬 HTTP による取得・中断再開は実装済み。実サービスからの取得と Explorer 表示の実機確認は未完了。明示的な最新画像更新は初期後の候補。
 
 ## 分類の作成・検証（C03/C04）
 
@@ -68,7 +71,7 @@ _app\vrcws.exe favorites import-plan SNAPSHOT_DIRECTORY
 _app\vrcws.exe favorites import-apply SNAPSHOT_DIRECTORY DIGEST
 ```
 
-DIGEST は計画 JSON の digest。明示した VRCX/VRCX-0 の原本を Local/Imported/<source>/ 以下に限定して反映する。取得元グループ名は Windows 安全名とハッシュで識別する。同一 ID が VRChat/ にあれば補助分類を作らない。他の Local 分類・別取得元・複数原本グループ間の競合は停止する。対象範囲の既存参照のみ変更する。メモや空ディレクトリは残す。大規模変更は --allow-large が必要。公式原本の取り込みは未実装。
+DIGEST は計画 JSON の digest。明示した VRCX/VRCX-0 の原本を Local/Imported/<source>/ 以下に限定して反映する。取得元グループ名は Windows 安全名とハッシュで識別する。同一 ID が VRChat/ にあれば補助分類を作らない。他の Local 分類・別取得元・複数原本グループ間の競合は停止する。対象範囲の既存参照のみ変更する。メモや空ディレクトリは残す。大規模変更は --allow-large が必要。模擬公式原本の取り込みは mock demo で検証済み。実サービスの原本取得・取り込みは無効。
 
 ## 模擬同期の一括試験
 
