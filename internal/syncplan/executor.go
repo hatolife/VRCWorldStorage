@@ -3,6 +3,7 @@ package syncplan
 import (
 	"bytes"
 	"context"
+	"errors"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -181,6 +182,9 @@ func(e Executor)execute(ctx context.Context,j *Journal,old *[]byte)error{
 		e.log(fmt.Sprintf("operation %d/%d %s %s %s",j.Next+1,len(j.Plan.Operations),op.Kind,op.World,op.Group))
 		var mutationErr error
 		if op.Kind=="delete"{mutationErr=e.Client.Delete(ctx,op.FavoriteID)}else{_,mutationErr=e.Client.Add(ctx,op.World,op.Group)}
+		// レート制限・認証異常時には追加の通信をせず未確定記録を保持する。
+		var status remote.StatusError
+		if errors.As(mutationErr,&status)&&(status.Code==429||status.Code==401||status.Code==403){return fmt.Errorf("remote operation halted; explicit resume required: %w",mutationErr)}
 		advanced,err=e.reconcile(ctx,j,old)
 		if err!=nil{return fmt.Errorf("operation outcome not verified: %w",err)}
 		if !advanced{
