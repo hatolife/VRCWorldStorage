@@ -24,6 +24,8 @@
 | D01 | DONE（公開資料調査範囲） | 2026-10-06 版 Creator Guidelines と非公式 API を再確認。適合する認証経路は未確定のため実サービスは無効。 |
 | D02 | IN PROGRESS | RemoteClient、数値ループバック限定 HTTP、800 件の合成ページングと認証・429 異常を追加。CI 未確認。 |
 
+| D03 | IN PROGRESS | Base/Remote/Desired の純粋計画、アカウント・グループ・容量・取得可否の保護、満杯循環と競合試験を追加。CI 未確認。 |
+
 ## CI の確認記録
 
 - [46210488756](https://github.com/hatolife/VRCWorldStorage/actions/runs/46210488756): 開始時 dd4cb42、全ジョブ成功。
