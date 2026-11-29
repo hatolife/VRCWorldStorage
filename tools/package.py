@@ -84,11 +84,6 @@ def main():
 				subprocess.run(["go", "build", "-trimpath", "-ldflags", ldflags, "-o", str(app / (cmd.name + ".exe")), "./cmd/" + cmd.name], cwd=repo, env=env, check=True)
 		shutil.copy2(repo / "LICENSE", app / "LICENSE")
 		copy_licenses(repo, app, env)
-		# CI で解決済みの依存関係を確定するために出力する。
-		for name in ("go.mod", "go.sum"):
-			print("BEGIN " + name)
-			print((repo / name).read_text(encoding="utf-8").rstrip())
-			print("END " + name)
 		shutil.copytree(repo / "docs", app / "docs")
 		(app / "build-info.json").write_text(json.dumps({"version": version, "timestamp": stamp.isoformat(), "commit": sha, "os": "windows", "arch": "amd64", "identifier": identifier}, indent="\t") + "\n", encoding="utf-8")
 		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility.\nRun 01 - doctor.bat to inspect the environment. Run 02 - config-init.bat to create settings. Run 03 - config-ui.bat and open the printed URL.\n", encoding="utf-8")
