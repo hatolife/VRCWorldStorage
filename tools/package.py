@@ -106,13 +106,13 @@ def main():
 		copy_licenses(repo, app, env)
 		shutil.copytree(repo / "docs", app / "docs")
 		(app / "build-info.json").write_text(json.dumps({"version": version, "timestamp": stamp.isoformat(), "commit": sha, "os": "windows", "arch": "amd64", "identifier": identifier}, indent="\t") + "\n", encoding="utf-8")
-		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility.\nRun 00 - check-all.bat for the current checks. Use --full for historical regression and --apply for live requests. Run 03 - config-ui.bat for settings.\nSee CHECK.md for the real-machine checklist and USAGE.md for commands.\n", encoding="utf-8")
+		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility.\nDouble-click 00 - check-all.bat for current checks including live read-only requests. BAT files require no arguments. Run 03 - config-ui.bat for settings.\nSee CHECK.md for the real-machine checklist and USAGE.md for commands.\n", encoding="utf-8")
 		write_bat(root / "03 - config-ui.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." config ui')
-		write_bat(root / "00 - check-all.bat", '"%~dp0_app\\\\vrcws.exe" --root "%~dp0." check %*')
-		write_bat(root / "12 - prepare-local.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." prepare-local %*')
+		write_bat(root / "00 - check-all.bat", 'if "%VRCWS_CI_OFFLINE%"=="1" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." check --no-explorer\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." check --apply\n)')
+		write_bat(root / "12 - prepare-local.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." prepare-local')
 		write_bat(root / "13 - open-favorites.bat", 'if exist "%~dp0favorites\\." (\n\tstart "" "%~dp0favorites"\n) else (\n\t>&2 echo Run 12 - prepare-local.bat first.\n\tcmd /c exit 1\n)')
-		write_bat(root / "14 - fetch-thumbnails.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." fetch-thumbnails %*')
-		write_bat(root / "15 - api-probe.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." api-probe %*')
+		write_bat(root / "14 - fetch-thumbnails.bat", 'if "%VRCWS_CI_OFFLINE%"=="1" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." fetch-thumbnails\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." fetch-thumbnails --apply\n)')
+		write_bat(root / "15 - api-probe.bat", 'if "%VRCWS_CI_OFFLINE%"=="1" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." api-probe\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." api-probe --apply\n)')
 		(root / "USAGE.md").write_text((repo / "docs" / "initial" / "operations.md").read_text(encoding="utf-8").replace("(real-machine-check.md)", "(CHECK.md)"), encoding="utf-8")
 		(root / "CHECK.md").write_text((repo / "docs" / "initial" / "real-machine-check.md").read_text(encoding="utf-8").replace("(operations.md)", "(USAGE.md)"), encoding="utf-8")
 		with zipfile.ZipFile(target, "x", compression=zipfile.ZIP_DEFLATED) as z:
@@ -135,6 +135,8 @@ def main():
 		assert not set(regression_numbers) & set(check_numbers)
 		for name in bats:
 			content = z.read(name)
+			# BAT はクリック用の入口であり、位置引数を受け取らない。
+			assert not re.search(rb"%(?:\*|~[a-zA-Z]*[1-9]|[1-9])", content), name
 			assert content.startswith(BAT_HEADER.replace("\n", "\r\n").encode("ascii"))
 			assert content.endswith(BAT_FOOTER.replace("\n", "\r\n").encode("ascii"))
 		if z.testzip() is not None:
@@ -147,6 +149,8 @@ def main():
 				z.extractall(root)
 			env = {k: v for k, v in os.environ.items() if not k.startswith("VRCWS_")}
 			env["VRCWS_NO_PAUSE"] = "1"
+			# CI では実サービスに接続せず、BAT 自体には引数を渡さない。
+			env["VRCWS_CI_OFFLINE"] = "1"
 			# 実ユーザーの DB に触れない隔離された標準配置を使用する。
 			appdata = Path(tmp) / "模擬 AppData"
 			env["APPDATA"] = str(appdata)
@@ -174,7 +178,7 @@ def main():
 				shutil.copy2(db, dest)
 			# 通常の CI は新規展開から現行 BAT の一括実行を一度だけ確認する。
 			assert not (root / "favorites").exists()
-			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "00 - check-all.bat"), "--no-explorer"], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=240, check=True)
+			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "00 - check-all.bat")], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=240, check=True)
 			assert "ERRORLEVEL=0" in p.stderr.splitlines()
 			assert f"PASS={len(check_numbers)} FAIL=0 SKIP=0" in p.stdout, p.stdout
 			report = next((root / "data" / "check-runs").glob("check-*"))
@@ -248,8 +252,7 @@ def main():
 			assert not run("favorites", "unassigned")
 			assert len(run("favorites", "scan")["entries"]) == 1
 			# 必要時は旧試験も含めて全番号を検証する。
-			p = subprocess.run(["cmd.exe", "/d", "/c", "call", str(root / "00 - check-all.bat"), "--full", "--no-explorer"], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=240, check=True)
-			assert "ERRORLEVEL=0" in p.stderr.splitlines()
+			p = subprocess.run([str(exe), "--root", str(root), "check", "--full", "--no-explorer"], cwd=tmp, env=env, capture_output=True, encoding="utf-8", timeout=240, check=True)
 			all_numbers = sorted(check_numbers + regression_numbers)
 			assert f"PASS={len(all_numbers)} FAIL=0 SKIP=0" in p.stdout, p.stdout
 			reports = list((root / "data" / "check-runs").glob("check-*"))

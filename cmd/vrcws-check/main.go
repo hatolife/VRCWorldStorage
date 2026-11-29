@@ -426,7 +426,7 @@ func (s *suite) thumbnails()(string,error){
 	if err!=nil{return "",err}
 	if r.Classified!=len(state.Entries)||r.Classified!=r.Existing+r.Eligible+r.SkippedNonPublic+r.UnsupportedURL||r.Requests!=0||r.Downloaded!=0||r.Deferred!=r.Eligible||r.Stopped!=""{return "",fmt.Errorf("thumbnail preview mismatch")}
 	detail:=fmt.Sprintf("classified=%d existing=%d eligible=%d nonpublic_or_unknown=%d unsupported=%d",r.Classified,r.Existing,r.Eligible,r.SkippedNonPublic,r.UnsupportedURL)
-	if !s.fetchImages{return detail+"; offline preview only (use --apply for network test)",nil}
+	if !s.fetchImages{return detail+"; offline preview only (live test via normal 00 BAT)",nil}
 	b,err=s.command("14-apply",s.library,"fetch-thumbnails","--apply","--limit",fmt.Sprint(s.imageLimit))
 	var applied counts
 	if parseErr:=json.Unmarshal(b,&applied);parseErr!=nil{if err!=nil{return detail,err};return detail,parseErr}
@@ -452,7 +452,7 @@ func (s *suite) apiProbe()(string,error){
 	if len(args)==1{
 		if r.Requests!=0||r.HTTPStatus!=0{return "",fmt.Errorf("unexpected live API request")}
 		if s.fetchImages{return "live probe not attempted after thumbnail failure",errSkip}
-		return "offline preview; live authentication boundary not tested (use --apply)",nil
+		return "offline preview; live authentication boundary not tested",nil
 	}
 	if r.Requests!=1||r.HTTPStatus!=401||!r.AuthenticationRequired{return "",fmt.Errorf("API authentication boundary mismatch")}
 	return "VRChat API HTTP 401; authentication required; no credentials supplied; not logged in",nil

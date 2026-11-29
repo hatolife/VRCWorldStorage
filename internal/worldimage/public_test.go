@@ -52,3 +52,44 @@ func TestPublicThumbnail(t *testing.T){
 	_,r,err:=load(filepath.Join(dir,"images","thumbnail"))
 	if err!=nil||r.Source!="public-thumbnail"{t.Fatal(r,err)}
 }
+
+
+func TestThumbnailRedirect(t *testing.T){
+	root:=t.TempDir()
+	id:="wrld_01234567-89ab-cdef-0123-456789abcdef"
+	dir:=filepath.Join(root,"data","worlds",id)
+	if err:=os.MkdirAll(dir,0700);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(filepath.Join(dir,"world.json"),[]byte("{}"),0600);err!=nil{t.Fatal(err)}
+	start:="https://api.vrchat.cloud/api/1/image/file_01234567-89ab-cdef-0123-456789abcdef/1/256"
+	cdn:="https://assets.vrchat.com/image.png?Signature=synthetic"
+	var b bytes.Buffer
+	if err:=png.Encode(&b,image.NewNRGBA(image.Rect(0,0,4,4)));err!=nil{t.Fatal(err)}
+	f:=NewPublicFetcher()
+	defer f.Close()
+	f.interval=0
+	calls:=0
+	location:=cdn
+	loop:=false
+	f.client.Transport=fakeTransport(func(r *http.Request)(*http.Response,error){
+		calls++
+		if r.Header.Get("Cookie")!=""||r.Header.Get("Authorization")!=""||r.Header.Get("Referer")!=""{t.Fatal("unexpected headers")}
+		h:=http.Header{"Set-Cookie":{"auth=synthetic"}}
+		status:=200
+		if r.URL.String()==start||loop{status=302;h.Set("Location",location)}else if r.URL.String()!=cdn{t.Fatal("unexpected URL")}
+		return &http.Response{StatusCode:status,Header:h,Body:io.NopCloser(bytes.NewReader(b.Bytes()))},nil
+	})
+	ctx:=context.Background()
+	for _,bad:=range []string{"https://evil.example/file","http://assets.vrchat.com/file","https://assets.vrchat.com.evil.example/file","https://assets.vrchat.com:444/file","https://user@assets.vrchat.com/file","https://api.vrchat.cloud/api/1/auth/user","https://other.cloudfront.net/file"}{
+		calls=0
+		location=bad
+		if ok,err:=f.Fetch(ctx,root,id,start);ok||err==nil||calls!=1{t.Fatal(bad,ok,err,calls)}
+	}
+	calls=0
+	location=cdn
+	loop=true
+	if ok,err:=f.Fetch(ctx,root,id,start);ok||err==nil||calls!=3{t.Fatal("redirect loop",ok,err,calls)}
+	calls=0
+	loop=false
+	if ok,err:=f.Fetch(ctx,root,id,start);!ok||err!=nil||calls!=2{t.Fatal(ok,err,calls)}
+	if ok,err:=f.Fetch(ctx,root,id,start);!ok||err!=nil||calls!=2{t.Fatal("cached image",ok,err,calls)}
+}
