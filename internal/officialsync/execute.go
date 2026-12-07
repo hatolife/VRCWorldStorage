@@ -52,6 +52,19 @@ func LoadPlan(path string)(syncplan.Plan,error){
 	return p,nil
 }
 
+// 保存済み計画を実通信なしで検証する。公式側の現在状態・取得可否は実行時に再検証する。
+func VerifyLocalPlan(root string,p syncplan.Plan)error{
+	available:=map[string]bool{}
+	for _,id:=range syncplan.Affected(p.Remote,p.Desired){available[id]=true}
+	verified,err:=syncplan.Build(p.Base,p.Remote,p.Desired,available)
+	if err!=nil||!reflect.DeepEqual(verified,p){return fmt.Errorf("保存された同期計画の再計算結果が一致しません。")}
+	if j,err:=Pending(root);err!=nil{return err}else if j!=nil{return fmt.Errorf("未完了の同期記録があります。先に再開または復元してください。")}
+	base,err:=syncplan.LoadBaseline(BaselinePath(root))
+	if err!=nil{return err}
+	if !reflect.DeepEqual(base,p.Base){return fmt.Errorf("同期基準が計画と一致しません。")}
+	return guard(root,p)()
+}
+
 // 初期の実機試験は一ワールド、一追加・解除または二操作の移動に限定する。
 func SmallPlan(p syncplan.Plan)bool{
 	return !p.Warning&&len(p.Operations)>0&&len(p.Operations)<=2&&len(syncplan.Affected(p.Remote,p.Desired))==1
@@ -82,10 +95,7 @@ func Apply(ctx context.Context,root string,c remote.Client,p syncplan.Plan,appro
 	unlock,err:=lock(root)
 	if err!=nil{return r,err}
 	defer unlock()
-	if j,err:=Pending(root);err!=nil{return r,err}else if j!=nil{return r,fmt.Errorf("未完了の同期記録があります。先に再開または復元してください。")}
-	base,err:=syncplan.LoadBaseline(BaselinePath(root))
-	if err!=nil{return r,err}
-	if !reflect.DeepEqual(base,p.Base){return r,fmt.Errorf("同期基準が承認時と一致しません。")}
+	if err:=VerifyLocalPlan(root,p);err!=nil{return r,err}
 	r.Journal=activePath(root)
 	e:=syncplan.Executor{Client:c,Path:r.Journal,Report:report,Guard:guard(root,p)}
 	j,err:=e.Start(ctx,p,false)

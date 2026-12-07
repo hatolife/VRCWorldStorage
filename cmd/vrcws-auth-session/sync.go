@@ -36,6 +36,7 @@ func confirmSync(in *bufio.Reader)(bool,error){
 func offerSync(ctx context.Context,root string,s *authbroker.Client,in *bufio.Reader,l *diagnostic.Logger,path string)(r officialsync.Execution,declined bool,err error){
 	p,err:=officialsync.LoadPlan(path)
 	if err!=nil{return r,false,err}
+	if err:=officialsync.VerifyLocalPlan(root,p);err!=nil{return r,false,err}
 	showPlan(root,p)
 	if !officialsync.SmallPlan(p){
 		fmt.Fprintln(os.Stderr,"初期試験の上限は一ワールド・最大二操作です。計画だけを保存しました。")

@@ -46,6 +46,14 @@ func Check(ctx context.Context,parent string,recoverOriginal bool)(err error){
 	p,err:=LoadPlan(prepared.PlanPath)
 	if err!=nil{return err}
 	if !SmallPlan(p)||len(p.Operations)!=2{return fmt.Errorf("合成同期の移動計画が不正です。")}
+	if err:=VerifyLocalPlan(root,p);err!=nil{return err}
+	bad:=p
+	bad.Operations=append([]syncplan.Operation{},p.Operations...)
+	bad.Operations[0].Group="world:invalid"
+	if err:=VerifyLocalPlan(root,bad);err==nil{return fmt.Errorf("改変された同期計画が拒否されませんでした。")}
+	if err:=os.Rename(to,from);err!=nil{return err}
+	if err:=VerifyLocalPlan(root,p);err==nil{return fmt.Errorf("計画後の分類変更が拒否されませんでした。")}
+	if err:=os.Rename(from,to);err!=nil{return err}
 	m:=&remote.Mock{State:initial,Worlds:map[string]remote.World{id:{ID:id,Name:name}}}
 	server:=httptest.NewServer(m)
 	defer server.Close()
@@ -58,6 +66,7 @@ func Check(ctx context.Context,parent string,recoverOriginal bool)(err error){
 	j,err:=Pending(root)
 	if err!=nil{return err}
 	if j==nil||!j.Pending||j.Complete||j.Next!=1{return fmt.Errorf("中断記録が不正です。")}
+	if err:=VerifyLocalPlan(root,p);err==nil{return fmt.Errorf("中断中の同期計画検証が拒否されませんでした。")}
 	if _,err:=Prepare(ctx,root,path,nil);err==nil{return fmt.Errorf("中断中の新規計画が拒否されませんでした。")}
 	if _,err:=Continue(ctx,root,c,*j,recoverOriginal,false,nil);err==nil{return fmt.Errorf("未承認の復旧が拒否されませんでした。")}
 	m.Fault=nil

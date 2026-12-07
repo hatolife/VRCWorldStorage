@@ -52,12 +52,21 @@ func run()(code int){
 	flags:=flag.NewFlagSet("auth-session",flag.ContinueOnError)
 	apply:=flags.Bool("apply",false,"本人アカウントの実験的認証")
 	readOnly:=flags.Bool("read-only",false,"実同期を無効にする")
-	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0{return 2}
+	verifyPlan:=flags.String("verify-plan","","保存済み同期計画を通信なしで検証する")
+	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0||(*verifyPlan!=""&&(*apply||*readOnly)){return 2}
 	l,err:=c.Logger("vrcws-auth-session",os.Stderr)
 	if err!=nil{fmt.Fprintln(os.Stderr,"WARN:",err)}
 	if l==nil{return 1}
 	start:=time.Now()
 	defer func(){l.Log(diagnostic.Info,"exit=%d elapsed=%s",code,time.Since(start));if err:=l.Close();err!=nil{fmt.Fprintln(os.Stderr,err)}}()
+	if *verifyPlan!=""{
+		p,err:=officialsync.LoadPlan(*verifyPlan)
+		if err==nil{err=officialsync.VerifyLocalPlan(c.Root,p)}
+		if err!=nil{l.Log(diagnostic.Error,"同期計画検証失敗: %v",err);return 1}
+		l.Log(diagnostic.Info,"同期計画のローカル検証成功 operations=%d warning=%t liveRequests=0",len(p.Operations),p.Warning)
+		if err:=json.NewEncoder(os.Stdout).Encode(struct{Verified,SmallPlan,RemoteVerified bool;Operations int;Warning bool}{true,officialsync.SmallPlan(p),false,len(p.Operations),p.Warning});err!=nil{return 1}
+		return 0
+	}
 	ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt)
 	defer stop()
 	r:=result{Mode:"offline",State:vrchatapi.AuthUnknown}
