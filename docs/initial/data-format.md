@@ -74,6 +74,8 @@ data/raw/<source>/<snapshot-id>/ を暫定の保存単位とする。必要な�
 
 取得経路の確立前に、合成 HTML のみで保存処理を検証する。`data/raw/vrchat-mock-pages/<world-id>/<snapshot-id>/` に manifest.json、page.html.txt、detail.json、thumbnail.png または thumbnail.jpeg の4ファイルを新規確定する。manifest は schemaVersion=1、source=mock、worldId、snapshotId、固定 URL、acquiredAt、kind=initial-html-bundle、complete=true、files（name/size/sha256、HTML・JSON・画像の固定順）を記録する。旧合成形式は非対応とし、既存原本は変更しない。UTF-8 の原本バイトを保持し、HTML 16 MiB、JSON 1 MiB、画像32 MiB・16 Miピクセル上限、空・NUL・不正 UTF-8、未知項目、余分なファイル、破損を拒否する。合成 JSON は id/name のみ許可し、ID の一致を確認する。PNG/JPEG は実際にデコードして形式・寸法を検証する。同一 ID の上書きを拒否し、一時領域で検証してから確定する。HTML を実行・表示しないため .txt として保存する。complete は合成取得器が宣言する対象バイト列の完了を示し、実ページ全体の保存を保証しない。実ページの秘密除外・ログイン画面判別・関連データ・画像の取得は未実装。実取得用 CLI には接続しない。
 
+合成取得の中断再開は同一 snapshot-id と同一対象一覧の再実行で行う。ワールドごとに確定し、再実行時は manifest・内容・識別子が正常な原本だけを再利用する。破損原本は自動削除・上書きせず停止する。対象一覧は処理前に全件検証する。未確定のワールドだけを取得するため、合成取得器の呼び出し回数で再利用を検証する。非協調プロセスや物理電源断による残留ロックの自動解除は行わない。
+
 ## 編集用ファイル
 
 第一候補は Windows のインターネットショートカット (.url)。ファイル名にワールド名、URL にワールド ID、アイコンに保存した画像から生成した ICO を設定する。公式ページの URL を開く例:
