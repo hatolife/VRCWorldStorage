@@ -404,7 +404,10 @@ func (s *suite) prepareLibrary()(string,error){
 	if err!=nil{return "",err}
 	if r.Worlds!=e.WorldCount||r.Shortcuts.Added!=e.WorldCount||r.Shortcuts.Total!=e.WorldCount||r.Shortcuts.AlreadyClassified!=0||len(state.Entries)!=e.WorldCount||r.Icons+r.MissingImages+r.ImageErrors!=r.Worlds||r.ImageErrors!=0{return "",fmt.Errorf("library result mismatch")}
 	for _,v:=range state.Entries{if _,ok:=e.Worlds[v.ID];!ok{return "",fmt.Errorf("unexpected classified ID")}}
-	return fmt.Sprintf("source=%s worlds=%d shortcuts=%d icons=%d missing=%d",source,r.Worlds,r.Shortcuts.Added,r.Icons,r.MissingImages),nil
+	if err:=verifyLocalGroups(source,e,state);err!=nil{return "",err}
+	detail,err:=s.verifyLocalRecovery(state)
+	if err!=nil{return detail,err}
+	return fmt.Sprintf("source=%s worlds=%d shortcuts=%d icons=%d missing=%d; グループ対応確認; %s",source,r.Worlds,r.Shortcuts.Added,r.Icons,r.MissingImages,detail),nil
 }
 
 // Explorer の起動先を確認し、Windows では開く。描画は目視確認とする。
