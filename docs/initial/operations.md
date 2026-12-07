@@ -159,3 +159,5 @@ F04 の保存済み計画を実通信なしで検証するには `_app\\vrcws.ex
 公式サイトの HTML 原本取得: `_app\\vrcws.exe raw page-fetch "data\\raw\\vrchat\\<snapshot-id>"`。認証なしの通常 GET を行い、HTML を保存する。再実行は同一原本の未取得分を取得する。`raw page-verify PAGE_DIRECTORY` でハッシュ検証できる。利用条件に従うこと。
 
 描画済みページと関連ファイル: `_app\\vrcws.exe raw page-render "data\\raw\\vrchat\\<snapshot-id>"`。Edge/Chrome を自動検出し、一時プロファイルで JavaScript を実行。必要なら末尾にブラウザー EXE の絶対パスを指定する。rendered-bundle/page.zip に MHTML、DOM、関連応答の実体、一覧を保存する。未取得の応答は一覧に記録する。通常 HTML の page-fetch と独立して再実行できる。実サイト未検証。
+
+動画・音声本体は保存対象外とし、YouTube 等の参照 URL を描画済み ZIP 内の media-references.json に保存する。既知の配信先・メディア URL は読み込みを省略する。

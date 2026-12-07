@@ -191,6 +191,7 @@ func renderPage(ctx context.Context,browser,address string,settle time.Duration)
 	}()
 	for _,method:=range []string{"Page.enable","Runtime.enable"}{if err:=c.call(ctx,method,map[string]any{},nil);err!=nil{return nil,0,err}}
 	if err:=c.call(ctx,"Network.enable",map[string]any{"maxTotalBufferSize":128<<20,"maxResourceBufferSize":32<<20},nil);err!=nil{return nil,0,err}
+	if err:=c.call(ctx,"Network.setBlockedURLs",map[string]any{"urls":mediaBlockPatterns()},nil);err!=nil{return nil,0,err}
 	var nav struct{ErrorText string;IsDownload bool}
 	if err:=c.call(ctx,"Page.navigate",map[string]any{"url":address},&nav);err!=nil{return nil,0,err}
 	if nav.ErrorText!=""||nav.IsDownload{return nil,0,fmt.Errorf("ページを開けませんでした。")}
@@ -209,16 +210,18 @@ func renderPage(ctx context.Context,browser,address string,settle time.Duration)
 	}
 	var dom string
 	if err:=c.evaluate(ctx,"document.documentElement.outerHTML",&dom);err!=nil{return nil,status,err}
+	var media []pageMediaReference
+	if err:=c.evaluate(ctx,mediaDOMExpression,&media);err!=nil{return nil,status,err}
 	var snapshot struct{Data string}
 	if err:=c.call(ctx,"Page.captureSnapshot",map[string]any{"format":"mhtml"},&snapshot);err!=nil{return nil,status,err}
 	if dom==""||snapshot.Data==""||len(dom)>pageMaxBytes||len(snapshot.Data)>128<<20{return nil,status,fmt.Errorf("描画済み原本のサイズが不正です。")}
-	data,err:=c.bundle(ctx,dom,snapshot.Data)
+	data,err:=c.bundle(ctx,dom,snapshot.Data,media)
 	if c.halt!=0{return nil,c.halt,fmt.Errorf("ページ取得 HTTP %d: 停止しました。",c.halt)}
 	return data,status,err
 }
 
 // 取得済みの応答を ZIP にまとめる。取得不能な応答は一覧に理由を残す。
-func(c *pageCDP) bundle(ctx context.Context,dom,mhtml string)([]byte,error){
+func(c *pageCDP) bundle(ctx context.Context,dom,mhtml string,media []pageMediaReference)([]byte,error){
 	var b bytes.Buffer
 	z:=zip.NewWriter(&b)
 	put:=func(name string,data []byte)error{
@@ -235,7 +238,9 @@ func(c *pageCDP) bundle(ctx context.Context,dom,mhtml string)([]byte,error){
 	for _,id:=range order{
 		if err:=ctx.Err();err!=nil{return nil,err}
 		r:=*c.resources[id]
-		if r.Status==0||r.Status>=400||!r.finished{
+		if mediaResource(r){
+			r.Unavailable="media-reference-only"
+		}else if r.Status==0||r.Status>=400||!r.finished{
 			if r.Unavailable==""{r.Unavailable="response-not-complete"}
 		}else{
 			var v struct{Body string;Base64Encoded bool}
@@ -255,6 +260,9 @@ func(c *pageCDP) bundle(ctx context.Context,dom,mhtml string)([]byte,error){
 	meta,err:=json.MarshalIndent(records,"","\t")
 	if err!=nil{return nil,err}
 	if err:=put("resources.json",meta);err!=nil{return nil,err}
+	refs,err:=json.MarshalIndent(collectMediaReferences(media,records),"","\t")
+	if err!=nil{return nil,err}
+	if err:=put("media-references.json",refs);err!=nil{return nil,err}
 	if err:=z.Close();err!=nil{return nil,err}
 	if b.Len()>renderedLimit{return nil,fmt.Errorf("描画済み ZIP がサイズ上限を超えました。")}
 	return b.Bytes(),nil
