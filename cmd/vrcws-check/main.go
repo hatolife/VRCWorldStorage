@@ -481,13 +481,18 @@ func (s *suite) authSession()(string,error){
 	if err:=officialsync.Check(context.Background(),s.synthetic,false);err!=nil{return "合成同期・再開",err}
 	if err:=officialsync.Check(context.Background(),s.synthetic,true);err!=nil{return "合成同期・復元",err}
 	if err:=s.verifyPagePlan();err!=nil{return "合成ページ取得計画",err}
+	b,err:=s.command("16-page-archive",s.synthetic,"raw","page-self-test")
+	if err!=nil{return "合成ページ原本保存",err}
+	var page vrchatapi.PageCheckResult
+	if err:=json.Unmarshal(b,&page);err!=nil{return "合成ページ原本保存",err}
+	if !page.Verified||page.InitialSaved!=1||page.ResumedSaved!=2||page.ResumedReused!=1||page.FinalReused!=3||page.FixtureRequests!=4{return "合成ページ原本保存",fmt.Errorf("ページ原本の再開結果が不正です。")}
 	args:=[]string{"auth-session","--read-only"}
 	if s.fetchImages{
 		if s.thumbnailFailed{return "live authentication not attempted after image failure",errSkip}
 		time.Sleep(2*time.Second)
 		args=append(args,"--apply")
 	}
-	b,err:=s.command("16",s.library,args...)
+	b,err=s.command("16",s.library,args...)
 	var r struct{Mode,State,Snapshot,Stopped string;Authenticated,Cancelled,SessionRetained,SessionReused bool;AuthBrokerBuild string;AuthBrokerPID int;Groups,Favorites,WorldDetails,Unavailable int;Sync officialsync.Result;Execution officialsync.Execution}
 	if parseErr:=json.Unmarshal(b,&r);parseErr!=nil{if err!=nil{return "",err};return "",parseErr}
 	if err!=nil{return r.Stopped,err}
@@ -495,7 +500,7 @@ func (s *suite) authSession()(string,error){
 	if r.Execution.Complete||r.Execution.Journal!=""{return "",fmt.Errorf("一括試験で実同期が実行されました。")}
 	if !s.fetchImages{
 		if r.Mode!="offline"||r.Authenticated||r.Snapshot!=""{return "",fmt.Errorf("unexpected live authentication")}
-		return "合成同期・再開・復元・ページ取得計画成功。認証通信はオフライン",nil
+		return "合成同期・再開・復元・ページ取得計画・原本保存と再利用成功。認証通信はオフライン",nil
 	}
 	if r.Cancelled{return "本人認証が中止されました。",errSkip}
 	if !r.Authenticated||!r.SessionRetained||r.AuthBrokerPID<=0||r.AuthBrokerBuild==""||r.State!="authenticated"||r.Snapshot==""{return "",fmt.Errorf("authentication did not complete")}

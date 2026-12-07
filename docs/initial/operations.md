@@ -143,3 +143,5 @@ CI は VRCWS_CI_OFFLINE=1 を内部設定し、BAT に引数を渡さず通信�
 ## 公式ページ取得対象の確認（オフライン）
 
 `_app\\vrcws.exe raw page-plan "data\\raw\\vrchat\\<snapshot-id>"` は既存原本のハッシュ・内容を検証して、公式ページ取得対象を標準出力の JSON に出力する。通信・ブラウザー起動・ファイル更新は行わない（通常の診断ログを除く）。取得済み API 詳細と取得不可を別集計する。HTML の取得・保存は未実装であり、pageCaptureImplemented は false。出力にはワールド ID が含まれるため共有時はマスクする。
+
+`_app\\vrcws.exe raw page-self-test` は data/mock-runs/page-check-* に専用領域を生成し、合成3ワールドの原本保存、中断、再開、全件再利用を検証する。実通信なし。JSON の Verified、InitialSaved=1、ResumedSaved=2、ResumedReused=1、FinalReused=3、FixtureRequests=4 が期待値。試験領域を残し、通常の原本・分類を変更しない。00 の16でも自動実行する。
