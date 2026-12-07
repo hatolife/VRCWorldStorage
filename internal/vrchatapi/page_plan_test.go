@@ -31,7 +31,7 @@ func TestBuildPagePlan(t *testing.T) {
 	if err != nil { t.Fatal(err) }
 	p, err := BuildPagePlan(dir)
 	if err != nil { t.Fatal(err) }
-	if p.SnapshotID != "page-plan" || p.AcquiredAt.IsZero() || p.SchemaVersion != 1 || p.PageCaptureImplemented || p.DetailAvailable != 1 || p.DetailUnavailable != 1 || len(p.Targets) != 2 { t.Fatalf("unexpected plan: %+v", p) }
+	if p.SnapshotID != "page-plan" || p.AcquiredAt.IsZero() || p.SchemaVersion != 1 || !p.PageCaptureImplemented || p.DetailAvailable != 1 || p.DetailUnavailable != 1 || len(p.Targets) != 2 { t.Fatalf("unexpected plan: %+v", p) }
 	if p.Targets[0] != (PageTarget{WorldID: first, URL: "https://vrchat.com/home/world/" + first, DetailStatus: "available"}) || p.Targets[1] != (PageTarget{WorldID: second, URL: "https://vrchat.com/home/world/" + second, DetailStatus: "unavailable"}) { t.Fatalf("unexpected targets: %+v", p.Targets) }
 	b, err := json.Marshal(p)
 	if err != nil { t.Fatal(err) }

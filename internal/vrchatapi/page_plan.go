@@ -31,7 +31,7 @@ func BuildPagePlan(dir string) (PagePlan, error) {
 	if m.Scope != "favorites" { return PagePlan{}, fmt.Errorf("対象範囲が不正です。") }
 	s, err := DecodeSnapshot(m, payload)
 	if err != nil { return PagePlan{}, err }
-	p := PagePlan{SchemaVersion: 1, SnapshotID: m.SnapshotID, AcquiredAt: m.AcquiredAt, Targets: []PageTarget{}}
+	p := PagePlan{SchemaVersion: 1, SnapshotID: m.SnapshotID, AcquiredAt: m.AcquiredAt, Targets: []PageTarget{}, PageCaptureImplemented:true}
 	for _, f := range s.State.Favorites {
 		t := PageTarget{WorldID: f.World, URL: "https://vrchat.com/home/world/" + f.World, DetailStatus: "unavailable"}
 		if _, ok := s.Worlds[f.World]; ok {

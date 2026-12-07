@@ -51,7 +51,7 @@ func(s *suite) verifyPagePlan()error{
 	if err!=nil{return err}
 	var p vrchatapi.PagePlan
 	if err:=json.Unmarshal(b,&p);err!=nil{return err}
-	if p.SchemaVersion!=1||p.SnapshotID!="check-page-plan"||p.AcquiredAt.IsZero()||p.PageCaptureImplemented||p.DetailAvailable!=0||p.DetailUnavailable!=1||len(p.Targets)!=1{return fmt.Errorf("ページ取得対象の集計が不正です。")}
+	if p.SchemaVersion!=1||p.SnapshotID!="check-page-plan"||p.AcquiredAt.IsZero()||!p.PageCaptureImplemented||p.DetailAvailable!=0||p.DetailUnavailable!=1||len(p.Targets)!=1{return fmt.Errorf("ページ取得対象の集計が不正です。")}
 	if p.Targets[0]!=(vrchatapi.PageTarget{WorldID:world,URL:"https://vrchat.com/home/world/"+world,DetailStatus:"unavailable"}){return fmt.Errorf("ページ取得対象の内容が不正です。")}
 	return nil
 }

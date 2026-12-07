@@ -155,3 +155,5 @@ CI は VRCWS_CI_OFFLINE=1 を内部設定し、BAT に引数を渡さず通信�
 00 の16は14の画像取得試験と15の未認証 API の前段確認が正常な場合のみ実認証へ進む。429・その他の予期しない応答・通信異常・前段検証失敗では実認証を SKIP し、合成試験は継続する。実認証の確認入力を拒否した場合も SKIP（終了コード1は一括確認が未完了であることを示す）。通信なしで確認する場合は `check` を使う。
 
 F04 の保存済み計画を実通信なしで検証するには `_app\\vrcws.exe auth-session --verify-plan "data\\sync\\plan-<snapshot-id>.json"` を実行する。計画の再計算、同期基準、現在の公式同期用分類、未完了ジャーナルの不存在を確認する。Verified=true はローカルの検証成功、SmallPlan=true は初期実同期範囲内、RemoteVerified=false は現在の公式状態が未確認であることを示す。実行権限は与えず、計画・正本・分類・ジャーナルを変更しない。実同期時にも再検証する。
+
+公式サイトの HTML 原本取得: `_app\\vrcws.exe raw page-fetch "data\\raw\\vrchat\\<snapshot-id>"`。認証なしの通常 GET を行い、HTML を保存する。再実行は同一原本の未取得分を取得する。`raw page-verify PAGE_DIRECTORY` でハッシュ検証できる。利用条件に従うこと。
