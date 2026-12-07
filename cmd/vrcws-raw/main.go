@@ -22,12 +22,19 @@ func run() (code int) {
 	if err != nil { fmt.Fprintln(os.Stderr,err); return 1 }
 	c,args,err := app.Parse(os.Args[1:],exe)
 	if err != nil { fmt.Fprintln(os.Stderr,err); return 2 }
-	if (len(args) != 1 && len(args) != 2) || args[0] != "verify" { fmt.Fprintln(os.Stderr,"Usage: vrcws-raw verify [SNAPSHOT_DIRECTORY]"); return 2 }
+	if len(args)==0 || !((args[0]=="verify" && (len(args)==1 || len(args)==2)) || (args[0]=="page-plan" && len(args)==2)) { fmt.Fprintln(os.Stderr,"Usage: vrcws-raw verify [SNAPSHOT_DIRECTORY]\n       vrcws-raw page-plan SNAPSHOT_DIRECTORY"); return 2 }
 	l,err := c.Logger("vrcws-raw",os.Stderr)
 	if err != nil { fmt.Fprintln(os.Stderr,"WARN:",err) }
 	if l == nil { return 1 }
 	start := time.Now()
 	defer func(){ l.Log(diagnostic.Info,"exit=%d elapsed=%s",code,time.Since(start)); if err := l.Close(); err != nil { fmt.Fprintln(os.Stderr,err) } }()
+	if args[0]=="page-plan" {
+		p,err:=vrchatapi.BuildPagePlan(args[1])
+		if err!=nil{l.Log(diagnostic.Error,"page plan failed: %v",err);return 1}
+		l.Log(diagnostic.Info,"page targets=%d detailAvailable=%d detailUnavailable=%d liveRequests=0",len(p.Targets),p.DetailAvailable,p.DetailUnavailable)
+		if err:=json.NewEncoder(os.Stdout).Encode(p);err!=nil{l.Log(diagnostic.Error,"output failed: %v",err);return 1}
+		return 0
+	}
 	if len(args)==1 {
 		candidates,err:=raw.LatestLocal(c.Root,vrcx.Accept)
 		if err!=nil { l.Log(diagnostic.Error,"verify failed: %v",err); return 1 }
