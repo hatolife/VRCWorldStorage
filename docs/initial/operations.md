@@ -147,3 +147,5 @@ CI は VRCWS_CI_OFFLINE=1 を内部設定し、BAT に引数を渡さず通信�
 `_app\\vrcws.exe raw page-self-test` は data/mock-runs/page-check-* に専用領域を生成し、合成3ワールドの原本保存、中断、再開、全件再利用を検証する。実通信なし。JSON の Verified、InitialSaved=1、ResumedSaved=2、ResumedReused=1、FinalReused=3、FixtureRequests=4 が期待値。試験領域を残し、通常の原本・分類を変更しない。00 の16でも自動実行する。
 
 00 の12では取得元グループ対応と実データ参照一件の移動・復元（classification-recovery の隔離コピー）も検証する。元の library は変更しない。対象ゼロ件の場合はその旨を表示する。
+
+00 の終了時に `share-report.txt` を生成する。通常はこのファイルの手動確認欄を記入して共有する。個人情報を含む可能性のある summary.txt / stdout / stderr はローカル診断用とし、必要箇所のみマスクして共有する。

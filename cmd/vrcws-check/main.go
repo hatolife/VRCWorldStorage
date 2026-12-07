@@ -125,6 +125,8 @@ func run() int {
 	if err!=nil{fmt.Fprintln(os.Stderr,err);return 1}
 	if err:=os.WriteFile(filepath.Join(dir,"summary.json"),append(data,'\n'),0600);err!=nil{fmt.Fprintln(os.Stderr,err);return 1}
 	if err:=os.WriteFile(filepath.Join(dir,"summary.txt"),[]byte(summary.String()),0600);err!=nil{fmt.Fprintln(os.Stderr,err);return 1}
+	if err:=os.WriteFile(filepath.Join(dir,"share-report.txt"),[]byte(shareReport(buildinfo.String(),s.full,s.fetchImages,s.openExplorer,s.results)),0600);err!=nil{fmt.Fprintln(os.Stderr,err);return 1}
+	fmt.Println("共有用報告: share-report.txt（Report に表示されたフォルダ内）")
 	return code
 }
 

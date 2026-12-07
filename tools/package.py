@@ -186,6 +186,10 @@ def main():
 			report = next((root / "data" / "check-runs").glob("check-*"))
 			results = json.loads((report / "summary.json").read_text(encoding="utf-8"))
 			assert [r["number"] for r in results] == sorted(check_numbers) and all(r["status"] == "PASS" for r in results)
+			share = (report / "share-report.txt").read_text(encoding="utf-8")
+			assert f"Build: {identifier}" in share and f"PASS={len(check_numbers)} FAIL=0 SKIP=0 UNKNOWN=0" in share
+			assert all(f"{n} PASS" in share for n in check_numbers)
+			assert str(root) not in share and "wrld_" not in share and "usr_" not in share
 			assert len(list((report / "library" / "favorites").rglob("*.url"))) == 1
 			preview = json.loads((report / "14-preview.stdout.json").read_text(encoding="utf-8"))
 			assert preview["Eligible"] == 1 and preview["Requests"] == 0, preview
