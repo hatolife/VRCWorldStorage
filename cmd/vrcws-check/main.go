@@ -44,6 +44,7 @@ type suite struct {
 	fetchImages bool
 	full bool
 	thumbnailFailed bool
+	probeVerified bool
 	brokerPID int
 	imageLimit int
 	openExplorer bool
@@ -460,6 +461,7 @@ func (s *suite) thumbnails()(string,error){
 
 // 実認証は未実装。API の認証要求だけを確認する。
 func (s *suite) apiProbe()(string,error){
+	s.probeVerified=false
 	args:=[]string{"api-probe"}
 	if s.fetchImages&&!s.thumbnailFailed{
 		// 画像取得直後の連続リクエストを避ける。
@@ -477,9 +479,13 @@ func (s *suite) apiProbe()(string,error){
 		return "offline preview; live authentication boundary not tested",nil
 	}
 	if r.Requests!=1||r.HTTPStatus!=401||!r.AuthenticationRequired||r.State!="authentication_required"{return "",fmt.Errorf("API authentication boundary mismatch")}
+	s.probeVerified=true
 	return "VRChat API HTTP 401; authentication required; no credentials supplied; not logged in",nil
 }
 
+
+// 公開画像と未認証 API の前段確認に異常がなければ実認証を選択できる。
+func(s *suite) officialReadAllowed()bool{return s.fetchImages&&!s.thumbnailFailed&&s.probeVerified}
 
 // 認証情報は子の対話コンソールで入力する。親は状態と件数だけを検証する。
 func (s *suite) authSession()(string,error){
@@ -493,7 +499,7 @@ func (s *suite) authSession()(string,error){
 	if !page.Verified||page.InitialSaved!=1||page.ResumedSaved!=2||page.ResumedReused!=1||page.FinalReused!=3||page.FixtureRequests!=4{return "合成ページ原本保存",fmt.Errorf("ページ原本の再開結果が不正です。")}
 	args:=[]string{"auth-session","--read-only"}
 	if s.fetchImages{
-		if s.thumbnailFailed{return "live authentication not attempted after image failure",errSkip}
+		if !s.officialReadAllowed(){return "合成試験成功。画像取得または未認証 API の前段確認が正常でないため、実認証は行いません。",errSkip}
 		time.Sleep(2*time.Second)
 		args=append(args,"--apply")
 	}

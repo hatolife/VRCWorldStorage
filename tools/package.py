@@ -197,6 +197,15 @@ def main():
 			assert probe["Requests"] == 0 and not probe["Authenticated"], probe
 			auth = json.loads((report / "16.stdout.json").read_text(encoding="utf-8"))
 			assert auth["Mode"] == "offline" and not auth["Authenticated"] and not auth["Snapshot"], auth
+			# 認証開始の拒否では常駐認証に接続しないことを配布 EXE で確認する。
+			decline_root = Path(tmp) / "declined authentication"
+			decline_root.mkdir()
+			for answer in ("n\n", "\n"):
+				p = subprocess.run([str(root / "_app" / "vrcws-auth-session.exe"), "--root", str(decline_root), "--apply", "--read-only"], cwd=tmp, env=env, input=answer, capture_output=True, encoding="utf-8", timeout=20, check=True)
+				declined = json.loads(p.stdout)
+				assert declined["Cancelled"] and not declined["Authenticated"] and not declined["SessionRetained"] and not declined["Snapshot"] and not declined["AuthBrokerPID"] and not declined["AuthBrokerBuild"] and not declined["Stopped"], declined
+				assert "常駐認証プロセスに接続します" not in p.stderr
+			assert not (decline_root / "favorites").exists() and not (decline_root / "data" / "raw" / "vrchat").exists()
 			broker = json.loads((report / "17-fixture.stdout.json").read_text(encoding="utf-8"))
 			assert broker["Verified"] and broker["Protocol"] == 1, broker
 			assert not (root / "favorites").exists()
