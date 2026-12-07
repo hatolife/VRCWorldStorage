@@ -69,6 +69,7 @@ func(s *Server)Serve(ctx context.Context,l net.Listener)error{
 
 func(s *Server)serveConn(ctx context.Context,c net.Conn)(stop bool){
 	var bound remote.Client
+	writeAllowed:=false
 	hello:=false
 	for{
 		_ = c.SetDeadline(time.Now().Add(10*time.Minute))
@@ -92,6 +93,7 @@ func(s *Server)serveConn(ctx context.Context,c net.Conn)(stop bool){
 		case "status":
 		case "ensure":
 			bound=nil
+			writeAllowed=false
 			r.Cancelled,r.Reused,err=s.Backend.Ensure(call)
 		case "capture":
 			if s.Backend.State()!=vrchatapi.AuthAuthenticated{err=fmt.Errorf("認証済みセッションが必要です。");break}
@@ -101,9 +103,16 @@ func(s *Server)serveConn(ctx context.Context,c net.Conn)(stop bool){
 			w.World,w.Available,err=s.Backend.ReadWorld(call,q.ID)
 			data=w
 		case "bind":
-			bound,err=s.Backend.Bind(q.Account,q.Write)
+			// 再設定に失敗した場合も以前の接続権限を残さない。
+			bound=nil
+			writeAllowed=false
+			var next remote.Client
+			next,err=s.Backend.Bind(q.Account,q.Write)
+			if err==nil{bound=next;writeAllowed=q.Write}
 		case "read","world","add","delete":
 			if bound==nil{err=fmt.Errorf("同期アカウントが未設定です。");break}
+			// 下位クライアントの実装に依存せず読み取り専用接続の変更要求を拒否する。
+			if (q.Operation=="add"||q.Operation=="delete")&&!writeAllowed{err=remote.StatusError{Code:403};break}
 			switch q.Operation{
 			case "read":data,err=bound.Read(call)
 			case "world":data,err=bound.World(call,q.ID)
