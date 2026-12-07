@@ -18,3 +18,5 @@ Go 1.23、CGO_ENABLED=0、windows/amd64 の製品 EXE を対象に、go list -de
 go.mod の間接依存と実行バイナリの依存は必ずしも一致しない。梱包時の一覧を正とする。[CI 46214583343 の package ログ](https://github.com/hatolife/VRCWorldStorage/actions/runs/46214583343/job/141196054445) で実際の同梱ライセンス原文を確認。MIT は著作権表示と許諾文を保持、BSD-3-Clause はバイナリ配布時に著作権・条件・免責を同梱し、無断で著作者名による推奨・宣伝を行わない。Go の PATENTS を保持する。musl の COPYRIGHT-MUSL は MIT と内部の BSD 等の由来・例外を含むため全文を保持する。SQLite 本体はパブリックドメインであり Go ラッパーの BSD-3-Clause とは区別する（https://sqlite.org/copyright.html）。
 
 この確認は同梱したライセンス原文を対象とする。依存の全ソースファイルに埋め込まれた個別著作権の網羅的な法務監査ではない。依存更新時は再確認する。VRCX-0 は上流スキーマを調査しただけで Rust ソースを同梱しない。
+
+描画済みページ取得では github.com/gorilla/websocket v1.5.3（BSD-2-Clause）を追加する。既存の依存ライセンス収集で LICENSE を同梱する。ブラウザーは端末にインストールされたものを起動し、ZIP には含めない。実際の収集は当該 CI を確認する。

@@ -72,7 +72,13 @@ data/raw/<source>/<snapshot-id>/ を暫定の保存単位とする。必要な�
 
 ### 実 HTML の初期取得
 
-認証なしの通常の HTTP GET を独立した `raw page-fetch SNAPSHOT_DIRECTORY` に実装する。利用条件に従って利用する。HTTP 200 / text/html の本文を `data/raw/vrchat/pages/<world-id>/<snapshot-id>/http-html/page.html` と manifest.json に保存する。kind=http-html、source=vrchat、URL、日時、サイズと SHA-256 を記録する。描画済み原本は同一 snapshot-id の rendered-mhtml ディレクトリに分ける。complete は応答本文の保存完了のみを表す。Cookie・認証ヘッダーは使用・保存しない。同一原本での再実行は検証済みファイルを再利用する。404 は未取得として継続、他の異常応答・リダイレクト・通信失敗は停止する。2秒間隔、HTML 16 MiB 上限。実サイトでの取得結果は未検証。
+認証なしの通常の HTTP GET を独立した `raw page-fetch SNAPSHOT_DIRECTORY` に実装する。利用条件に従って利用する。HTTP 200 / text/html の本文を `data/raw/vrchat/pages/<world-id>/<snapshot-id>/http-html/page.html` と manifest.json に保存する。kind=http-html、source=vrchat、URL、日時、サイズと SHA-256 を記録する。描画済み原本は同一 snapshot-id の rendered-bundle ディレクトリに分ける。complete は応答本文の保存完了のみを表す。Cookie・認証ヘッダーは使用・保存しない。同一原本での再実行は検証済みファイルを再利用する。404 は未取得として継続、他の異常応答・リダイレクト・通信失敗は停止する。2秒間隔、HTML 16 MiB 上限。実サイトでの取得結果は未検証。
+
+### 描画済みページ・関連リソース
+
+`raw page-render SNAPSHOT_DIRECTORY [BROWSER_EXE]` はインストール済み Edge/Chrome（自動検出または明示指定）を一時プロファイルで起動し、JavaScript を実行する。既存ブラウザーの Cookie・プロファイルは使わない。文書のロード完了、最低5秒、通常ネットワーク通信の静穏を待ち、DevTools Page.captureSnapshot の MHTML、描画済み DOM、Network.getResponseBody による取得済み応答を同じ原本単位の rendered-bundle/page.zip に保存する。ZIP 内は page.mhtml、dom.html、resources.json、resources/NNNNNN.bin。各応答の URL、種類、MIME、HTTP 状態と取得不能理由を resources.json に記録。認証・Cookie ヘッダーは保存しない。通常 HTML と同じ中断再開・ハッシュ検証を適用する。
+
+HTTP 本文の符号化・バイナリは CDP の提供形式に従う。未完了・キャッシュ消失・サイズ上限等は取得不能として明記する。動画ストリーム、WebSocket、ページを操作しないと読み込まれないリソース、任意時点の JS 状態の完全再現は保証しない。ZIP の complete は保存処理の完了であり、全ネットワーク応答取得成功を意味しない。保存済みページの閲覧は未信頼データとして扱う。ブラウザー自体は配布しない。実サイトでの取得は未検証。HTML/MHTML/ZIP の閲覧機能は別途。
 
 ### 合成ページの保存基盤
 

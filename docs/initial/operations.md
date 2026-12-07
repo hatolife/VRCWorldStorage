@@ -157,3 +157,5 @@ CI は VRCWS_CI_OFFLINE=1 を内部設定し、BAT に引数を渡さず通信�
 F04 の保存済み計画を実通信なしで検証するには `_app\\vrcws.exe auth-session --verify-plan "data\\sync\\plan-<snapshot-id>.json"` を実行する。計画の再計算、同期基準、現在の公式同期用分類、未完了ジャーナルの不存在を確認する。Verified=true はローカルの検証成功、SmallPlan=true は初期実同期範囲内、RemoteVerified=false は現在の公式状態が未確認であることを示す。実行権限は与えず、計画・正本・分類・ジャーナルを変更しない。実同期時にも再検証する。
 
 公式サイトの HTML 原本取得: `_app\\vrcws.exe raw page-fetch "data\\raw\\vrchat\\<snapshot-id>"`。認証なしの通常 GET を行い、HTML を保存する。再実行は同一原本の未取得分を取得する。`raw page-verify PAGE_DIRECTORY` でハッシュ検証できる。利用条件に従うこと。
+
+描画済みページと関連ファイル: `_app\\vrcws.exe raw page-render "data\\raw\\vrchat\\<snapshot-id>"`。Edge/Chrome を自動検出し、一時プロファイルで JavaScript を実行。必要なら末尾にブラウザー EXE の絶対パスを指定する。rendered-bundle/page.zip に MHTML、DOM、関連応答の実体、一覧を保存する。未取得の応答は一覧に記録する。通常 HTML の page-fetch と独立して再実行できる。実サイト未検証。

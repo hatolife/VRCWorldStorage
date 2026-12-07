@@ -99,7 +99,7 @@ func getPageHTML(c *http.Client,req *http.Request)([]byte,int,error){
 
 func archiveLimit(kind,name string)int64{
 	if kind=="http-html"&&name=="page.html"{return pageMaxBytes}
-	if kind=="rendered-mhtml"&&name=="page.mhtml"{return 128<<20}
+	if kind=="rendered-bundle"&&name=="page.zip"{return renderedLimit}
 	return 0
 }
 

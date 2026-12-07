@@ -24,12 +24,22 @@ func run() (code int) {
 	if err != nil { fmt.Fprintln(os.Stderr,err); return 1 }
 	c,args,err := app.Parse(os.Args[1:],exe)
 	if err != nil { fmt.Fprintln(os.Stderr,err); return 2 }
-	if len(args)==0 || !((args[0]=="verify" && (len(args)==1 || len(args)==2)) || (args[0]=="page-plan" && len(args)==2) || (args[0]=="page-self-test" && len(args)==1) || ((args[0]=="page-fetch" || args[0]=="page-verify") && len(args)==2)) { fmt.Fprintln(os.Stderr,"Usage: vrcws-raw verify [SNAPSHOT_DIRECTORY]\n       vrcws-raw page-plan SNAPSHOT_DIRECTORY\n       vrcws-raw page-self-test\n       vrcws-raw page-fetch SNAPSHOT_DIRECTORY\n       vrcws-raw page-verify PAGE_DIRECTORY"); return 2 }
+	if len(args)==0 || !((args[0]=="verify" && (len(args)==1 || len(args)==2)) || (args[0]=="page-plan" && len(args)==2) || (args[0]=="page-self-test" && len(args)==1) || ((args[0]=="page-fetch" || args[0]=="page-verify") && len(args)==2) || (args[0]=="page-render" && (len(args)==2 || len(args)==3))) { fmt.Fprintln(os.Stderr,"Usage: vrcws-raw verify [SNAPSHOT_DIRECTORY]\n       vrcws-raw page-plan SNAPSHOT_DIRECTORY\n       vrcws-raw page-self-test\n       vrcws-raw page-fetch SNAPSHOT_DIRECTORY\n       vrcws-raw page-verify PAGE_DIRECTORY\n       vrcws-raw page-render SNAPSHOT_DIRECTORY [BROWSER_EXE]"); return 2 }
 	l,err := c.Logger("vrcws-raw",os.Stderr)
 	if err != nil { fmt.Fprintln(os.Stderr,"WARN:",err) }
 	if l == nil { return 1 }
 	start := time.Now()
 	defer func(){ l.Log(diagnostic.Info,"exit=%d elapsed=%s",code,time.Since(start)); if err := l.Close(); err != nil { fmt.Fprintln(os.Stderr,err) } }()
+	if args[0]=="page-render" {
+		ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt)
+		defer stop()
+		browser:=""
+		if len(args)==3{browser=args[2]}
+		p,err:=vrchatapi.RenderPages(ctx,c.Root,args[1],browser,func(v string){l.Log(diagnostic.Info,"%s",v)})
+		if e:=json.NewEncoder(os.Stdout).Encode(p);e!=nil{return 1}
+		if err!=nil{l.Log(diagnostic.Error,"page render failed: %v",err);return 1}
+		return 0
+	}
 	if args[0]=="page-fetch" {
 		ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt)
 		defer stop()

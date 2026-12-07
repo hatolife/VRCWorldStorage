@@ -56,7 +56,7 @@ func TestGetPageHTML(t *testing.T){
 func TestSeparateRenderedArchive(t *testing.T){
 	root:=t.TempDir()
 	p:=PagePlan{SnapshotID:"both",Targets:[]PageTarget{{WorldID:fixturePageWorld,URL:"https://vrchat.com/home/world/"+fixturePageWorld}}}
-	for _,v:=range []struct{kind,name,body string}{{"http-html","page.html","html"},{"rendered-mhtml","page.mhtml","mhtml"}}{
+	for _,v:=range []struct{kind,name,body string}{{"http-html","page.html","html"},{"rendered-bundle","page.zip","bundle"}}{
 		r,err:=capturePages(context.Background(),root,p,v.kind,v.name,0,nil,func(context.Context,PageTarget)([]byte,int,error){return []byte(v.body),200,nil})
 		if err!=nil||r.Saved!=1{t.Fatal(r,err)}
 		m,err:=VerifyPageArchive(filepath.Join(root,"data","raw","vrchat","pages",fixturePageWorld,"both",v.kind))
