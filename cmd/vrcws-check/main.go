@@ -480,6 +480,7 @@ func (s *suite) apiProbe()(string,error){
 func (s *suite) authSession()(string,error){
 	if err:=officialsync.Check(context.Background(),s.synthetic,false);err!=nil{return "合成同期・再開",err}
 	if err:=officialsync.Check(context.Background(),s.synthetic,true);err!=nil{return "合成同期・復元",err}
+	if err:=s.verifyPagePlan();err!=nil{return "合成ページ取得計画",err}
 	args:=[]string{"auth-session","--read-only"}
 	if s.fetchImages{
 		if s.thumbnailFailed{return "live authentication not attempted after image failure",errSkip}
@@ -494,7 +495,7 @@ func (s *suite) authSession()(string,error){
 	if r.Execution.Complete||r.Execution.Journal!=""{return "",fmt.Errorf("一括試験で実同期が実行されました。")}
 	if !s.fetchImages{
 		if r.Mode!="offline"||r.Authenticated||r.Snapshot!=""{return "",fmt.Errorf("unexpected live authentication")}
-		return "合成同期・再開・復元成功。認証通信はオフライン",nil
+		return "合成同期・再開・復元・ページ取得計画成功。認証通信はオフライン",nil
 	}
 	if r.Cancelled{return "本人認証が中止されました。",errSkip}
 	if !r.Authenticated||!r.SessionRetained||r.AuthBrokerPID<=0||r.AuthBrokerBuild==""||r.State!="authenticated"||r.Snapshot==""{return "",fmt.Errorf("authentication did not complete")}
