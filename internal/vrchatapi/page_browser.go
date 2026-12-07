@@ -49,6 +49,7 @@ func RenderPages(ctx context.Context,root,snapshot,browser string,report func(st
 
 type pageResource struct{
 	URL string `json:"url"`
+	Method string `json:"method"`
 	Type string `json:"type"`
 	MIME string `json:"mime"`
 	Status int `json:"status"`
@@ -62,6 +63,7 @@ type pageCDP struct{
 	next int
 	resources map[string]*pageResource
 	order []string
+	redirects []pageResource
 	active map[string]bool
 	lastActivity time.Time
 	halt int
@@ -75,7 +77,7 @@ func openPageCDP(ctx context.Context,profile string)(*pageCDP,error){
 		if err:=ctx.Err();err!=nil{return nil,err}
 		b,err:=os.ReadFile(filepath.Join(profile,"DevToolsActivePort"))
 		if err==nil{
-			port,err:=strconv.Atoi(strings.SplitN(string(b),"\n",2)[0])
+			port,err:=strconv.Atoi(strings.TrimSpace(strings.SplitN(string(b),"\n",2)[0]))
 			if err==nil&&port>0&&port<=65535{
 				addr:="127.0.0.1:"+strconv.Itoa(port)
 				req,err:=http.NewRequestWithContext(ctx,"GET","http://"+addr+"/json/list",nil)
@@ -107,16 +109,24 @@ func openPageCDP(ctx context.Context,profile string)(*pageCDP,error){
 func(c *pageCDP) event(method string,p json.RawMessage){
 	switch method{
 	case "Network.requestWillBeSent":
-		var v struct{RequestID string;Type string}
+		var v struct{RequestID string;Type string;Request struct{URL,Method string};RedirectResponse *struct{URL,MimeType string;Status int}}
 		if json.Unmarshal(p,&v)==nil&&v.RequestID!=""{
+			if v.RedirectResponse!=nil{
+				r:=pageResource{URL:v.RedirectResponse.URL,Type:v.Type,MIME:v.RedirectResponse.MimeType,Status:v.RedirectResponse.Status,Unavailable:"redirect-body-not-available"}
+				if prior:=c.resources[v.RequestID];prior!=nil{r.Method=prior.Method}
+				c.redirects=append(c.redirects,r)
+			}
+			if _,ok:=c.resources[v.RequestID];!ok{c.order=append(c.order,v.RequestID)}
+			c.resources[v.RequestID]=&pageResource{URL:v.Request.URL,Method:v.Request.Method,Type:v.Type}
 			if v.Type!="WebSocket"&&v.Type!="EventSource"&&v.Type!="Media"{c.active[v.RequestID]=true;c.lastActivity=time.Now()}
 		}
 	case "Network.responseReceived":
 		var v struct{RequestID string;Type string;Response struct{URL string;MimeType string;Status int}}
 		if json.Unmarshal(p,&v)!=nil||v.RequestID==""{return}
 		if v.Response.Status==429{c.halt=429}
-		if _,ok:=c.resources[v.RequestID];!ok{c.order=append(c.order,v.RequestID)}
-		c.resources[v.RequestID]=&pageResource{URL:v.Response.URL,Type:v.Type,MIME:v.Response.MimeType,Status:v.Response.Status}
+		r:=c.resources[v.RequestID]
+		if r==nil{r=&pageResource{};c.resources[v.RequestID]=r;c.order=append(c.order,v.RequestID)}
+		r.URL,r.Type,r.MIME,r.Status=v.Response.URL,v.Type,v.Response.MimeType,v.Response.Status
 	case "Network.loadingFinished","Network.loadingFailed":
 		var v struct{RequestID string}
 		if json.Unmarshal(p,&v)!=nil{return}
@@ -190,7 +200,7 @@ func renderPage(ctx context.Context,browser,address string,settle time.Duration)
 		var state struct{URL string;Ready string}
 		err:=c.evaluate(ctx,"({URL:location.href,Ready:document.readyState})",&state)
 		if c.halt!=0{return nil,c.halt,fmt.Errorf("ページ取得 HTTP %d: 停止しました。",c.halt)}
-		for _,r:=range c.resources{if r.Type=="Document"&&r.URL==address{status=r.Status}}
+		for _,r:=range c.resources{if r.Type=="Document"&&r.URL==address&&r.Status!=0{status=r.Status}}
 		if status==404{return nil,status,nil}
 		if status>=400{return nil,status,fmt.Errorf("ページ取得 HTTP %d",status)}
 		if err==nil&&state.Ready=="complete"&&state.URL!=address&&state.URL!="about:blank"{return nil,status,fmt.Errorf("目的のページと異なる URL に移動しました。")}
@@ -219,13 +229,13 @@ func(c *pageCDP) bundle(ctx context.Context,dom,mhtml string)([]byte,error){
 	}
 	if err:=put("dom.html",[]byte(dom));err!=nil{return nil,err}
 	if err:=put("page.mhtml",[]byte(mhtml));err!=nil{return nil,err}
-	records:=[]pageResource{}
+	records:=append([]pageResource{},c.redirects...)
 	total:=0
 	order:=append([]string{},c.order...)
 	for _,id:=range order{
 		if err:=ctx.Err();err!=nil{return nil,err}
 		r:=*c.resources[id]
-		if r.Status>=400||!r.finished{
+		if r.Status==0||r.Status>=400||!r.finished{
 			if r.Unavailable==""{r.Unavailable="response-not-complete"}
 		}else{
 			var v struct{Body string;Base64Encoded bool}

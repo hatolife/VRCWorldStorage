@@ -51,3 +51,17 @@ func TestRenderPageBrowser(t *testing.T){
 		if !found{t.Fatal("resource missing",path,resources)}
 	}
 }
+
+func TestBrowserResourceEvents(t *testing.T){
+	c:=pageCDP{resources:map[string]*pageResource{},active:map[string]bool{}}
+	event:=func(name,data string){c.event(name,json.RawMessage(data))}
+	event("Network.requestWillBeSent",`{"requestId":"1","type":"XHR","request":{"url":"https://example.invalid/old","method":"GET"}}`)
+	event("Network.requestWillBeSent",`{"requestId":"1","type":"XHR","request":{"url":"https://example.invalid/new","method":"GET"},"redirectResponse":{"url":"https://example.invalid/old","mimeType":"text/html","status":302}}`)
+	event("Network.responseReceived",`{"requestId":"1","type":"XHR","response":{"url":"https://example.invalid/new","mimeType":"application/json","status":200}}`)
+	event("Network.loadingFinished",`{"requestId":"1"}`)
+	event("Network.requestWillBeSent",`{"requestId":"2","type":"Image","request":{"url":"https://example.invalid/missing","method":"GET"}}`)
+	event("Network.loadingFailed",`{"requestId":"2"}`)
+	if len(c.order)!=2||len(c.redirects)!=1||c.redirects[0].Status!=302||c.resources["1"].Method!="GET"||!c.resources["1"].finished||c.resources["2"].Unavailable!="loading-failed"||len(c.active)!=0{t.Fatalf("unexpected resources: %+v",c)}
+	event("Network.responseReceived",`{"requestId":"3","type":"Fetch","response":{"url":"https://example.invalid/rate","mimeType":"text/plain","status":429}}`)
+	if c.halt!=429{t.Fatal("rate limit not detected")}
+}
