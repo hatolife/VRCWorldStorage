@@ -51,7 +51,7 @@ func(c *Client)call(ctx context.Context,q Request,out any)(Response,error){
 		if r.HTTPStatus!=0{return r,remote.StatusError{Code:r.HTTPStatus}}
 		return r,fmt.Errorf("%s",r.Error)
 	}
-	if out!=nil{if err:=json.Unmarshal(r.Data,out);err!=nil{return r,fmt.Errorf("認証応答のデータ形式が不正です。")}}
+	if out!=nil{if err:=json.Unmarshal(r.Data,out);err!=nil{c.Close();return r,fmt.Errorf("認証応答のデータ形式が不正です。")}}
 	return r,nil
 }
 func(c *Client)Status(ctx context.Context)(Response,error){return c.call(ctx,Request{Operation:"status"},nil)}
