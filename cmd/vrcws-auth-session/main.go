@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"flag"
+	"io"
+	"strings"
 	"fmt"
 	"os"
 	"os/signal"
@@ -71,6 +73,10 @@ func interactive(ctx context.Context,root string,l *diagnostic.Logger,readOnly b
 	r.Mode="broker"
 	r.State=vrchatapi.AuthUnknown
 	in:=bufio.NewReader(os.Stdin)
+	approved,err:=confirmRead(in,os.Stderr)
+	if err!=nil{return r,err}
+	if !approved{r.Cancelled=true;return r,nil}
+	if err:=ctx.Err();err!=nil{return r,err}
 	fmt.Fprintln(os.Stderr,"常駐認証プロセスに接続します。認証が必要な場合は、別の認証ウィンドウで操作してください。")
 	s,err:=authbroker.ConnectOrStart(ctx)
 	if err!=nil{return r,err}
@@ -119,4 +125,13 @@ func interactive(ctx context.Context,root string,l *diagnostic.Logger,readOnly b
 		if err!=nil{return r,err}
 	}
 	return r,nil
+}
+
+// 常駐セッションが存在する場合でも、公式読み取りの開始前に本人の確認を得る。
+func confirmRead(in *bufio.Reader,out io.Writer)(bool,error){
+	fmt.Fprintln(out,"公式のお気に入りを読み取る本人利用向け試験機能です。利用条件上許容されることを確認した場合のみ実行してください。")
+	fmt.Fprint(out,"公式読み取りを開始しますか？ [y/N]: ")
+	line,err:=in.ReadString('\n')
+	if err!=nil{return false,fmt.Errorf("読み取りの確認入力を読み取れませんでした。")}
+	return strings.EqualFold(strings.TrimSpace(line),"y"),nil
 }
