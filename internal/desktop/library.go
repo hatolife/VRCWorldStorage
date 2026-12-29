@@ -20,21 +20,24 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/remote"
 	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"github.com/hatolife/VRCWorldStorage/internal/syncplan"
+	"github.com/hatolife/VRCWorldStorage/internal/thumbnails"
 )
 
 type World struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Author      string `json:"author"`
-	Description string `json:"description"`
-	Status      string `json:"status"`
-	Updated     string `json:"updated"`
-	Created     string `json:"created"`
-	Added       string `json:"added"`
-	FirstSeen   string `json:"firstSeen"`
-	Source      string `json:"source"`
-	Folder      string `json:"folder"`
-	Image       bool   `json:"image"`
+	ID           string `json:"id"`
+	Name         string `json:"name"`
+	Author       string `json:"author"`
+	Description  string `json:"description"`
+	Status       string `json:"status"`
+	Updated      string `json:"updated"`
+	Created      string `json:"created"`
+	Added        string `json:"added"`
+	FirstSeen    string `json:"firstSeen"`
+	Source       string `json:"source"`
+	Folder       string `json:"folder"`
+	Image        bool   `json:"image"`
+	CanFetch     bool   `json:"canFetch"`
+	ImageMissing bool   `json:"imageMissing"`
 	Annotation
 }
 type Folder struct {
@@ -104,6 +107,11 @@ func hasPicture(root, id string) bool {
 }
 func displayWorld(root string, w archive.World, folder string, a Annotation) World {
 	v := World{ID: w.ID, Folder: folder, Annotation: a, Name: w.ID, Source: w.FavoriteSource.Source, Image: hasPicture(root, w.ID)}
+	if !v.Image && folder != "" {
+		url, _ := thumbnails.Source(w)
+		v.CanFetch = url != ""
+		v.ImageMissing = thumbnails.PreviouslyMissing(root, w.ID, url)
+	}
 	v.FirstSeen = w.FirstSeen.Format(time.RFC3339)
 	v.Added = nonempty(str(w.FavoritedAt), str(w.LastKnownFavoritedAt))
 	if w.Latest != nil {

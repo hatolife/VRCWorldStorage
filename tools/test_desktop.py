@@ -43,6 +43,7 @@ def test(page, proc, root, screenshots):
     requests = []
     simulated = []
     pending = False
+    with_groups = False
     sample_id = "wrld_00000000-0000-0000-0000-000000000001"
     move = {"id":sample_id, "from":"world:worlds1", "to":"world:worlds2"}
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -57,6 +58,9 @@ def test(page, proc, root, screenshots):
             route.abort()
             return
         name = urlsplit(req.url).path[1:] or "index.html"
+        if name.startswith("image/wrld_00000000-0000-0000-0000-"):
+            route.fulfill(path=str(UI/"mark.svg"), content_type="image/svg+xml")
+            return
         if name not in ("index.html", "icons.js", "app.js", "mark.svg", "app.css"):
             route.fulfill(status=404, body="Not found")
             return
@@ -76,7 +80,9 @@ def test(page, proc, root, screenshots):
         # Simulate the prompts only. The Go fixture itself cannot access a live broker.
         if action in ("official","sync","session","login","logout","resume","rollback","recovery"):
             simulated.append(q)
-            if action=="official":
+            if action=="official" and with_groups:
+                result={"changes":[],"count":0,"favorites":2,"groups":8}
+            elif action=="official":
                 result={"changes":[move],"token":"fake-plan","count":2,"favorites":1,"groups":2}
             elif action=="recovery":
                 result={"changes":[move],"token":"fake-journal","unknown":True,"done":0,"count":2,
@@ -91,20 +97,36 @@ def test(page, proc, root, screenshots):
         response=json.loads(proc.stdout.readline())
         if action=="library" and pending:
             response["result"]["pending"]={"done":0,"count":2,"unknown":True,"changes":[move]}
+        if action=="library" and with_groups:
+            data=response["result"]
+            for i in (4,2,1,3):
+                for kind, prefix in (("vrcPlusWorld","vrcPlusWorlds"),("world","worlds")):
+                    data["folders"].append({"path":f"VRChat/{prefix}{i}","group":f"{kind}:{prefix}{i}","capacity":100})
+            for world in data["worlds"]:
+                if world["name"] in NAMES[:2]:
+                    world["folder"]="VRChat/worlds1"
+            data["hasBaseline"]=True
         return response
 
     page.route("**/*", serve)
     page.expose_function("guiFixtureCall", call)
     page.add_init_script("""
         window.chrome=window.chrome||{};
-        let download;
+        let download, saved;
+        window.testDownloads=[];
+        window.saveNext=()=>{
+            const savedId=download.ids[saved++]
+            window.receiveDesktop({imageProgress:{current:saved,total:download.limit,downloaded:saved,savedId}})
+        }
         window.chrome.webview={postMessage:message=>{
             if(message.startsWith('{')){
                 const q=JSON.parse(message)
-                if(q.action==='thumbnails'&&q.limit>0){download=q.seq;return}
+                if(q.action==='thumbnails'&&q.limit>0){
+                    download=q; saved=0; window.testDownloads.push(q); return
+                }
                 if(q.action==='cancelImages'&&download){
                     window.receiveDesktop({seq:q.seq,result:true})
-                    window.receiveDesktop({seq:download,result:{Cancelled:true,Downloaded:3}})
+                    window.receiveDesktop({seq:download.seq,result:{Cancelled:true,Downloaded:saved}})
                     download=null
                     return
                 }
@@ -142,6 +164,7 @@ def test(page, proc, root, screenshots):
         shot("start")
         click("source",".welcome")
         heading("VRCX")
+        expect(page.locator("input[name=download]")).not_to_be_checked()
         submit("取り込む")
         closed()
         cards = page.locator(".card")
@@ -150,6 +173,15 @@ def test(page, proc, root, screenshots):
         shot("library")
         page.locator("#search").fill("Ａｏｉ  列車")
         expect(cards).to_have_count(1)
+        expect(page.locator("#status")).to_contain_text("画像 0 / 1")
+        click("images")
+        scope=page.locator("select[name=imageScope]")
+        limit=page.locator("input[name=limit]")
+        expect(scope).to_have_value("visible")
+        expect(limit).to_have_value("1")
+        scope.select_option("all")
+        expect(limit).to_have_value("22")
+        click("closeDialog")
         page.locator("#search").fill("")
         page.locator("#filter").select_option("private")
         expect(cards).to_have_count(1)
@@ -202,6 +234,10 @@ def test(page, proc, root, screenshots):
         click("many")
         page.locator('.pick').nth(0).click()
         page.locator('.pick').nth(1).click()
+        click("images")
+        expect(scope).to_have_value("selected")
+        expect(limit).to_have_value("2")
+        click("closeDialog")
         click("move")
         page.locator("select[name=destination]").select_option("Local/週末の候補")
         submit("内容を確認")
@@ -232,8 +268,25 @@ def test(page, proc, root, screenshots):
         shot("light")
         click("images")
         heading("ワールド画像")
-        expect(page.locator('input[name=limit]')).to_have_value("20")
+        expect(limit).to_have_value("22")
+        expect(page.locator("#estimate")).to_contain_text("約22秒")
+        assert page.evaluate("window.testDownloads")==[]
         submit("取得する")
+        closed()
+        download=page.evaluate("window.testDownloads[0]")
+        ids=cards.evaluate_all("els=>els.map(el=>el.dataset.id)")
+        assert download["ids"]==[wid for wid in ids if not wid.endswith("000000000008")]
+        click("world")
+        page.evaluate("window.saveNext()")
+        expect(page.locator("#downloadLabel")).to_contain_text("1 / 22")
+        expect(page.locator("#status")).to_contain_text("画像 1 / 23")
+        page.wait_for_function("() => ['.card.active','#detail'].every(sel=>document.querySelector(sel+' .thumb')?.naturalWidth>0)")
+        click("closeDetail")
+        page.locator("#search").fill("列車")
+        page.evaluate("window.saveNext()")
+        expect(page.locator("#status")).to_contain_text("画像 1 / 1")
+        page.locator("#search").fill("")
+        page.evaluate("window.saveNext()")
         page.get_by_role("button",name="画像の取得を中止").click()
         closed()
         expect(page.locator("#toast")).to_contain_text("3 件")
@@ -241,6 +294,7 @@ def test(page, proc, root, screenshots):
         heading("同期")
         submit("公式から取得")
         heading("読み取る")
+        expect(page.locator("input[name=download]")).not_to_be_checked()
         click("closeDialog")
         assert not simulated
         click("sync")
@@ -299,9 +353,60 @@ def test(page, proc, root, screenshots):
               const el=document.querySelector(sel);return el.scrollWidth<=el.clientWidth+1
             })"""), f"layout overflowing at {w}"
             click("closeDetail")
+        with_groups=True
+        page.set_viewport_size({"width":1390,"height":850})
+        page.reload()
+        expected=[f"{label} {i}" for label in ("グループ","VRC+") for i in range(1,5)]
+        expect(page.locator('button[data-action=navigate][data-path^="VRChat/"] span')).to_have_text(expected)
+        page.locator('button[data-action=collapse][data-path=Local]').click()
+        page.locator('button[data-path="VRChat/worlds1"]').click()
+        expect(cards).to_have_count(2)
+        shot("groups")
+        click("world")
+        click("move","#detail")
+        destinations=page.locator('select[name=destination] option[value^="VRChat/"]')
+        assert [s.split(" (")[0] for s in destinations.all_text_contents()]==["VRChat / "+s for s in expected]
+        click("closeDialog")
+        click("closeDetail")
+        click("images")
+        expect(scope).to_have_value("visible")
+        expect(limit).to_have_value("2")
+        scope.select_option("Local")
+        expect(limit).to_have_value("20")
+        click("closeDialog")
+        click("sync")
+        submit("公式から取得")
+        page.locator("input[name=download]").check()
+        submit("読み取りを開始")
+        expect(page.locator("#download")).to_be_visible()
+        assert set(page.evaluate("window.testDownloads[0].ids"))==set(ids[:2])
+        failed_id=page.evaluate("window.testDownloads[0].ids[0]")
+        failed_card=page.locator(f'.card[data-id="{failed_id}"]')
+        failed_card.locator(".card-main").click()
+        page.evaluate("id=>window.receiveDesktop({imageProgress:{current:1,total:2,downloaded:0,missingId:id}})",failed_id)
+        expect(failed_card).to_contain_text("画像なし（404）")
+        expect(page.locator("#detail")).to_contain_text("再試行")
+        click("cancelImages")
+        expect(page.locator("#download")).not_to_be_visible()
+        click("images")
+        expect(limit).to_have_value("1")
+        expect(page.locator("#modal")).to_contain_text("前回 404")
+        click("closeDialog")
+        click("imageOne","#detail")
+        expect(page.locator("#modal")).to_contain_text("同じ取得先に再接続")
+        click("closeDialog")
+        click("closeDetail")
+        click("import")
+        click("source","#modal")
+        page.locator("input[name=download]").check()
+        submit("取り込む")
+        expect(page.locator("#download")).to_be_visible()
+        assert set(page.evaluate("window.testDownloads[1].ids"))==set(download["ids"])-set(ids[:2])
+        click("cancelImages")
+        assert not any(x["action"]=="sync" for x in simulated)
         assert not errors, errors
         assert not requests, requests
-        print("Desktop fixture passed: import, search, edit, move, restore, settings, reload, layout and offline boundary.")
+        print("Desktop fixture passed: import, search, edit, move, restore, settings, layout, group order, scoped image retrieval, progress, cancellation and offline boundary.")
     except Exception:
         shot("failed")
         print("UI errors",errors)

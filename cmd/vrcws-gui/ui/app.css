@@ -143,7 +143,7 @@ select option{background:var(--panel);color:var(--text)}
 .cover img{transition:transform .25s}
 .card:hover img{transform:scale(1.035)}
 .card .cover:after{content:'';position:absolute;inset:0;background:linear-gradient(180deg,#04091833,transparent 42%,#05091722)}
-.no-photo{position:absolute;left:10px;bottom:8px;font-size:11px;display:flex;align-items:center;gap:5px;color:#e2ebffba}
+.no-photo{position:absolute;left:9px;bottom:8px;font-size:10px;display:flex;align-items:center;gap:4px;color:#e2ebffd9;padding:3px 6px;border-radius:5px;background:#0d142b66}
 .card-body{display:flex;flex-direction:column;padding:12px 14px 0;gap:4px}
 .card-body strong{font-size:15px;line-height:1.5}
 .author,.location,.list-date{font-size:12px;color:var(--muted)}
@@ -179,6 +179,15 @@ select option{background:var(--panel);color:var(--text)}
 #status{border-top:1px solid var(--line);padding:0 var(--gap);min-height:38px;color:var(--muted);font-size:12px;gap:16px}
 #status>span{display:flex;align-items:center;gap:6px}
 #status button{font-size:12px}
+#status>span{white-space:nowrap}
+#download{display:flex;align-items:center;gap:12px;padding:9px var(--gap);font-size:13px;color:var(--mint);background:var(--mint-bg)}
+#download strong{white-space:nowrap;font-variant-numeric:tabular-nums}
+#download progress{min-width:40px;flex:1;height:6px;border:0;appearance:none;border-radius:10px;overflow:hidden}
+#download progress::-webkit-progress-bar{background:var(--border)}
+#download progress::-webkit-progress-value{background:var(--mint)}
+#download button{color:var(--soft)}
+.image-option{padding:14px;background:var(--nav);border:1px solid var(--line);border-radius:10px}
+.image-option small{display:block;margin:7px 0 0 25px;line-height:1.6}
 #detail{
  width:clamp(320px,26vw,395px);flex:none;display:flex;flex-direction:column;
  background:var(--nav);border-left:1px solid var(--line);z-index:2
@@ -293,6 +302,9 @@ summary{font-weight:600}
  .batch{gap:6px}
  .tools .select>svg:first-child{display:none}
  .tools select{margin-left:-10px;padding-left:10px}
+}
+@container (max-width:395px){
+ #status>span:first-child{display:none}
 }
 @media (max-width:1250px){
  :root{--aside:211px;--gap:19px}

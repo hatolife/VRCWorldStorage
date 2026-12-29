@@ -27,6 +27,7 @@ const modal = $('#modal')
 const shell = $('#shell')
 const reqs = new Map()
 let counter=0, busy=false, toastTimer, db, dirty=false
+let downloading=null
 let area='all', term='', filter='all', tag='', selected='', picked=new Set(), many=false, visible=[], collapsed=new Set(), byID=new Map(), byPath=new Map(), folderCounts=new Map()
 let onSubmit=null, afterClose=null, lastFocus=null, loaded=0
 const post = message => window.chrome.webview.postMessage(message)
@@ -38,6 +39,7 @@ function rpc(action,fields={}) {
   })
 }
 window.receiveDesktop = r => {
+  if(r.imageProgress){onImageProgress(r.imageProgress);return}
   if (r.progress) {
     const status=$('#progressText')
     if(status&&!status.dataset.stopping) status.textContent=r.progress
@@ -74,19 +76,6 @@ async function run(message,fn){
   progress.className='progress'
   progress.setAttribute('role','status')
   progress.innerHTML=`<div><span class="spinner"></span><strong id="progressText">${esc(message)}</strong><small>処理中はアプリを閉じないでください</small></div>`
-  if(modal.open&&modal.dataset.images==='1'){
-    const stop=document.createElement('button')
-    stop.type='button'
-    stop.textContent='画像の取得を中止'
-    stop.addEventListener('click',async()=>{
-      stop.disabled=true
-      const status=progress.querySelector('strong')
-      status.dataset.stopping='1'
-      status.textContent='取得を止めて保存済みの画像を確認しています'
-      try{await rpc('cancelImages')}catch(e){showError(e)}
-    })
-    progress.firstElementChild.append(stop)
-  }
   const timer=setTimeout(()=>{(modal.open?modal:document.body).append(progress)},280)
   try{await fn()}catch(e){showError(e)}finally{
     clearTimeout(timer);progress.remove();busy=false
@@ -115,7 +104,6 @@ function dismiss(){
 }
 function dialog(title,body,submit='',callback=null,opts={}){
   modal.dataset.progress=''
-  modal.dataset.images=''
   if(!modal.open)lastFocus=document.activeElement
   setDirty(false)
   onSubmit=callback
@@ -139,6 +127,17 @@ modal.addEventListener('submit',e=>{
   if(onSubmit&&!busy)run(modal.dataset.progress||'変更を確認しています',()=>onSubmit(new FormData(e.target)))
 })
 modal.addEventListener('input',e=>{if(e.target.matches('[data-track]'))setDirty(true)})
+function compareFolders(a,b){
+  // Use the group's type before comparing display names. The Japanese
+  // collator by itself puts the Latin VRC+ prefix ahead of グループ.
+  if(a.group&&b.group){
+    const order=Number(a.group.startsWith('vrcPlusWorld:'))-Number(b.group.startsWith('vrcPlusWorld:'))
+    if(order)return order
+    return collator.compare(folderName(a.path),folderName(b.path))
+  }
+  if(a.group||b.group)return a.group?1:-1
+  return collator.compare(trail(a.path),trail(b.path))
+}
 function folderName(p){
   if(!p)return '未分類'
   if(areas[p])return areas[p]
@@ -206,7 +205,7 @@ function sidebar(){
   }
   const subtree=(p,level)=>{
     if(collapsed.has(p))return ''
-    return (children.get(p)||[]).sort((a,b)=>collator.compare(folderName(a.path),folderName(b.path))).map(f=>{
+    return (children.get(p)||[]).sort(compareFolders).map(f=>{
       const key=f.path
       return navigate(key,folderName(key),f.group?'globe':'folder',level,children.has(key))+subtree(key,level+1)
     }).join('')
@@ -234,6 +233,7 @@ function render(){
        ${button('import','取り込み','import')}
        <button data-action="sync" class="primary">${icon('sync')}同期${db.pending?'<b>!</b>':db.changes.length?`<b>${db.changes.length}</b>`:''}</button></div>
      </header>
+     <div id="download" hidden></div>
      ${db.pending?`<div class="alert">${icon('warn')}未完了の同期があります。${button('sync','処理を確認')}</div>`:''}
      ${db.notices.map(s=>`<div class="alert" title="${esc(s)}">${icon('warn')}<span>${esc(s)}</span>${button('openFavorites','保存場所を開く')}</div>`).join('')}
      <div class="split"><main>
@@ -301,11 +301,15 @@ function fallback(id,large=false){
  </svg>`
 }
 const missingArt=new Map()
+function missingLabel(w){
+ const reason=w.imageMissing?'画像なし（404）':w.canFetch?'画像未取得':!w.folder?'未分類':w.status!=='public'?'公開対象外':'取得先なし'
+ return `<span class="no-photo" title="${reason}" aria-label="${reason}">${icon('photo',14)}${reason}</span>`
+}
 function cover(w,large=false){
- const notFound=`<span class="no-photo" title="画像未取得" aria-label="画像未取得">${icon('photo',14)}${large?'画像未取得':''}</span>`
  if(w.image)return `<div class="cover"><img class="thumb" data-id="${w.id}" src="image/${w.id}?v=${loaded}" loading="${large?'eager':'lazy'}" alt=""></div>`
+ const notFound=missingLabel(w)
  if(large){
-  const retrieve=w.folder&&w.status==='public'?button('imageOne','画像を取得','import','compact fetch-cover'):''
+  const retrieve=w.canFetch?button('imageOne',w.imageMissing?'再試行':'画像を取得','import','compact fetch-cover'):''
   return `<div class="cover">${fallback(w.id,true)}${notFound}${retrieve}</div>`
  }
  return `<div class="cover" data-art="${w.id}">${notFound}</div>`
@@ -388,7 +392,7 @@ function draw(reset=false){
  scroll.innerHTML=visible.length?`<div class="cards ${db.preferences.view}">${visible.map(worldCard).join('')}</div>`:emptyResults()
  scroll.scrollTop=top
  scroll.querySelectorAll('[data-art]').forEach(el=>artwork.observe(el))
- $('#status').innerHTML=`<span>${icon('database',14)}保存済み ${number(db.worlds.length)} 件</span><span>${icon('photo',14)}画像 ${number(db.worlds.filter(w=>w.image).length)} 件</span><div class="spacer"></div><button class="text-button" data-action="images">${icon('import',14)}画像を取得</button>`
+ imageStatus()
  detail()
 }
 function detail(){
@@ -487,7 +491,7 @@ async function prefs(change){
 
 function targetOptions(current,localOnly){
  const options=db.folders.filter(f=>!localOnly||!f.group)
- return options.sort((a,b)=>collator.compare(trail(a.path),trail(b.path))).map(f=>option(f.path,trail(f.path)+(f.capacity?` (${folderCounts.get(f.path)||0}/${f.capacity})`:''),current)).join('')
+ return options.sort(compareFolders).map(f=>option(f.path,trail(f.path)+(f.capacity?` (${folderCounts.get(f.path)||0}/${f.capacity})`:''),current)).join('')
 }
 function changesHTML(changes,mode='local'){
  if(!changes.length)return ''
@@ -535,26 +539,151 @@ function importFrom(key){
  if(!db.sources[key])return settings(true)
  dialog(`${sourceNames[key]} から取り込み`,`<p>ローカルのお気に入りとキャッシュ済みの情報を読み取ります。新しいワールドは取得元のフォルダーに振り分けます。</p>
  <div class="file-path">${esc(db.config.import[key==='vrcx'?'vrcxPath':'vrcx0Path'])}</div>
- ${hint('元のデータベースは読み取り専用です。既存の分類は維持し、未分類のワールドも取得元にあれば再分類します。')}`,'取り込む',async()=>{
-  await applyRefresh('import',{source:key,revision:db.revision},r=>`${r.Worlds} 件を照合し、${r.Shortcuts.Added} 件を分類しました`)
+ ${hint('元のデータベースは読み取り専用です。既存の分類は維持し、未分類のワールドも取得元にあれば再分類します。')}
+ ${imageOption('Local')}`,'取り込む',async form=>{
+  const want=form.has('download')
+  const ok=await applyRefresh('import',{source:key,revision:db.revision},r=>`${r.Worlds} 件を照合し、${r.Shortcuts.Added} 件を分類しました。${want?'':imageReminder('Local')}`)
+  if(!ok)return
   switchArea('all')
+  if(want)downloadArea('Local')
  })
  modal.dataset.progress='ローカルのお気に入りを取り込んでいます'
 }
-async function images(id=''){
- const r=await rpc('thumbnails',{revision:db.revision,limit:0,id})
- const target=id?`「${esc(byID.get(id).name)}」の公開画像だけを対象にします。`:'分類済みのワールドから、画像を保存していない公開ワールドだけを対象にします。'
- dialog('ワールド画像を取得',`<p>${target}</p>
- <dl class="summary"><dt>取得候補</dt><dd>${number(r.Eligible)} 件</dd><dt>画像あり</dt><dd>${number(r.Existing)} 件</dd><dt>非公開・不明・未対応</dt><dd>${number(r.SkippedNonPublic+r.UnsupportedURL)} 件</dd></dl>
- ${r.Eligible?`${id?'':`<label class="field">今回の上限<input type="number" name="limit" min="1" max="${Math.min(400,r.Eligible)}" value="${Math.min(20,r.Eligible)}" required></label>`}
- ${hint('VRChat の公開画像に接続します。保存した画像は次回からオフラインで表示できます。')}`:hint('現在、追加で取得できる画像はありません。')}`,
- r.Eligible?'取得する':'',async form=>{
-  await applyRefresh('thumbnails',{revision:db.revision,limit:id?1:Number(form.get('limit')),id},result=>result.Cancelled?
-    `取得を中止しました。今回保存した画像は ${result.Downloaded} 件です`:
-    `画像を ${result.Downloaded} 件保存しました。未取得 ${result.Deferred+result.NotFound} 件`)
+const imageConflicts=new Set(['newFolder','removeFolder','move','detach','restore','history','refresh','source','import','images','imageOne','sync','official','session','settings','logout'])
+const inArea=key=>db.worlds.filter(w=>w.folder===key||w.folder.startsWith(key+'/'))
+const available=worlds=>worlds.filter(w=>w.canFetch&&!w.image)
+const fresh=worlds=>available(worlds).filter(w=>!w.imageMissing)
+function imageStatus(){
+ const have=visible.filter(w=>w.image).length
+ const count=fresh(visible).length
+ $('#status').innerHTML=`<span>${icon('database',14)}保存済み ${number(db.worlds.length)} 件</span>
+ <span title="表示中のワールドに保存した画像">${icon('photo',14)}画像 ${number(have)} / ${number(visible.length)}</span>
+ <div class="spacer"></div>
+ ${downloading?'':button('images',count?'画像を取得（'+number(count)+'）':'画像の確認','import','text-button')}`
+}
+function imageOption(key){
+ return `<div class="image-option"><label class="checkbox"><input type="checkbox" name="download">
+ ${areas[key]}の未取得の公開画像も取得する</label>
+ <small>VRChat の画像配信先に接続します。上限400件。前回404の画像は除きます。取得中も閲覧や中止ができます。</small></div>`
+}
+function imageReminder(key){
+ const n=fresh(inArea(key)).length
+ return n?`${areas[key]}の公開画像 ${number(n)} 件は、一覧下部から取得できます。`:''
+}
+function downloadArea(key){
+ const worlds=fresh(inArea(key))
+ if(!worlds.length){toast('新たに取得できる公開画像はありません');return}
+ beginDownload(worlds.slice(0,400))
+}
+function images(id='',choice=''){
+ const scopes=[]
+ if(id){
+  const w=byID.get(id)
+  scopes.push(['one',w.name,[w]])
+ }else{
+  if(picked.size)scopes.push(['selected','選択したワールド',visible.filter(w=>picked.has(w.id))])
+  if(area!=='all'||term||tag||filter!=='all')scopes.push(['visible','表示中の一覧（'+currentTitle()+'）',visible])
+  scopes.push(['all','すべてのワールド',area==='all'&&!term&&!tag&&filter==='all'?visible:db.worlds])
+  for(const key of ['Local','VRChat']){
+   const items=inArea(key)
+   if(items.length)scopes.push([key,areas[key]+' 全体',items])
+  }
+ }
+ const [scope,name,items]=scopes.find(([key])=>key===choice)||scopes[0]
+ const retry=available(items).filter(w=>w.imageMissing)
+ const candidates=id?available(items):fresh(items),n=candidates.length,limit=Math.min(400,n)
+ const existing=items.filter(w=>w.image).length
+ const selector=id?`<p>「${esc(name)}」の公開画像だけを対象にします。</p>`:
+  `<label class="field">取得範囲<select name="imageScope">${scopes.map(([key,text,worlds])=>option(key,text+' ・ '+number(worlds.length)+' 件',scope)).join('')}</select></label>`
+ dialog('ワールド画像を取得',`${selector}
+ <dl class="summary"><dt>取得候補</dt><dd>${number(n)} 件</dd><dt>画像あり</dt><dd>${number(existing)} 件</dd>
+ ${!id&&retry.length?`<dt>前回 404</dt><dd>${number(retry.length)} 件</dd>`:''}
+ <dt>対象外・未分類</dt><dd>${number(items.length-existing-n-(id?0:retry.length))} 件</dd></dl>
+ ${retry.length?hint('前回の取得時に画像が見つかりませんでした（404）。'+(id?'同じ取得先に再接続します。':'一括取得から除外しています。ワールド詳細から個別に再試行できます。')):''}
+ ${n&&!id?`<label class="field">今回の取得件数<input type="number" name="limit" min="1" max="${limit}" value="${limit}" required><small id="estimate"></small></label>`:''}
+ ${n?hint('VRChat の公開画像をこの PC に保存します。取得中も一覧を閲覧できます。'):hint('この範囲に追加で取得できる公開画像はありません。')}`,
+ n?'取得する':'',form=>{
+  const length=id?1:Number(form.get('limit'))
+  if(!Number.isInteger(length)||length<1||length>limit)throw Error('取得件数を確認してください。')
+  closeDialog()
+  beginDownload(candidates.slice(0,length))
  })
- modal.dataset.progress='公開画像を取得しています'
- modal.dataset.images='1'
+ modal.querySelector('[name=imageScope]')?.addEventListener('change',e=>images('',e.target.value))
+ const count=modal.querySelector('[name=limit]')
+ if(count){
+  const estimate=()=>{
+   const v=count.valueAsNumber
+   $('#estimate').textContent=count.validity.valid?
+     (v>=60?'約'+Math.ceil(v/60)+'分〜':'約'+v+'秒〜')+'（1秒に1件が目安）'+(n>400?'　1回400件まで':''):''
+  }
+  estimate()
+  count.addEventListener('input',estimate)
+ }
+}
+function beginDownload(worlds){
+ if(downloading||!worlds.length)return
+ if(!db.revision||db.pending){toast('フォルダーと未完了の同期を確認してください。',true);return}
+ const ids=worlds.map(w=>w.id)
+ downloading={ids:new Set(ids),stopping:false}
+ const bar=$('#download')
+ bar.hidden=false
+ bar.innerHTML=`${icon('photo',17)}<strong id="downloadLabel" role="status">画像の準備中　${ids.length} 件</strong>
+ <progress value="0" max="${ids.length}" aria-label="取得の進捗"></progress>
+ ${button('cancelImages','画像の取得を中止','','compact')}`
+ imageStatus()
+ rpc('thumbnails',{revision:db.revision,ids,limit:ids.length}).then(r=>{
+   const msg=r.Cancelled?'取得を中止しました。':''
+   const skipped=r.NotFound>0?'　取得先なし '+number(r.NotFound)+' 件':''
+   toast(msg+'画像を '+number(r.Downloaded)+' 件保存しました。'+skipped)
+ },err=>toast(errorText(err),true)).finally(()=>{
+   downloading=null
+   bar.hidden=true
+   bar.innerHTML=''
+   imageStatus()
+ })
+}
+async function cancelImages(){
+ if(!downloading||downloading.stopping)return
+ const task=downloading
+ task.stopping=true
+ const stop=$('#download button')
+ stop.disabled=true
+ $('#downloadLabel').textContent='取得を中止しています'
+ try{
+  if(!await rpc('cancelImages')&&downloading===task){
+   task.stopping=false
+   stop.disabled=false
+   $('#downloadLabel').textContent='画像を確認しています'
+  }
+ }catch(e){task.stopping=false;stop.disabled=false;showError(e)}
+}
+function onImageProgress(p){
+ if(!downloading)return
+ if(!downloading.stopping){
+  $('#downloadLabel').textContent=`画像を取得中　${p.current} / ${p.total}　保存 ${p.downloaded} 件`
+  const meter=$('#download progress')
+  meter.max=Math.max(1,p.total)
+  meter.value=p.savedId||p.missingId?p.current:Math.max(0,p.current-1)
+ }
+ const id=p.savedId||p.missingId
+ if(!id||!downloading.ids.has(id))return
+ const w=byID.get(id)
+ if(!w)return
+ w.image=!!p.savedId
+ w.canFetch=!!p.missingId
+ w.imageMissing=!!p.missingId
+ if(w.image&&(filter==='image'||filter==='missing')){draw();return}
+ const card=$(`.card[data-id="${w.id}"] .cover`)
+ if(card&&w.image){artwork.unobserve(card);card.outerHTML=cover(w)}
+ if(card&&w.imageMissing){
+  const label=card.querySelector('.no-photo')
+  if(label)label.outerHTML=missingLabel(w)
+ }
+ if(selected===w.id){
+  const large=$('#detail .cover')
+  if(large)large.outerHTML=cover(w,true)
+ }
+ imageStatus()
 }
 async function applyRefresh(action,data,message){
  let result
@@ -567,6 +696,7 @@ async function applyRefresh(action,data,message){
  closeDialog()
  await reload()
  toast(message(result))
+ return true
 }
 function settings(pathsOnly=false){
  const c=db.config
@@ -616,8 +746,10 @@ function official(){
  if(db.pending)return recovery()
  dialog('公式のお気に入りを読み取る',`<p>VRChat に接続し、本人のグループ・所属・ワールド情報をこの PC に保存します。認証が必要な場合は別ウィンドウでログインしてください。</p>
  ${!db.hasBaseline?hint('初回は、ローカルに同じワールドがある場合に公式の分類へ移します。','warn'):''}
- ${hint('本人利用向けの試験機能です。利用条件上許容される場合のみ実行してください。公式側の書き込みは行いません。')}`,
- '読み取りを開始',async()=>{
+ ${hint('本人利用向けの試験機能です。利用条件上許容される場合のみ実行してください。公式側の書き込みは行いません。')}
+ ${imageOption('VRChat')}`,
+ '読み取りを開始',async form=>{
+  const want=form.has('download')
   let r
   try{r=await rpc('official',{revision:db.revision})}catch(e){
     closeDialog()
@@ -626,15 +758,25 @@ function official(){
     return
   }
   const desc=`${r.groups} グループ・${r.favorites} 件を取得しました。${r.unavailable?`詳細を取得できないワールドが ${r.unavailable} 件あります。`:''}`
-  if(!r.count){closeDialog();await reload();dialog('公式との比較が完了',`<p>${esc(desc)}</p>${hint('所属の差分はありません。')}`);return}
+  if(!r.count){
+   closeDialog()
+   await reload()
+   if(want){toast(desc+'所属の差分はありません。');downloadArea('VRChat')}
+   else dialog('公式との比較が完了',`<p>${esc(desc)}</p>${hint('所属の差分はありません。'+imageReminder('VRChat'))}`)
+   return
+  }
   dialog('公式への変更予定',`<p>${esc(desc)}</p>${changesHTML(r.changes,'remote')}
   ${!r.token?hint('複数ワールドまたは大きな変更を含むため、この計画は適用できません。','warn'):
    hint('この操作で公式のお気に入りが変わります。解除・再登録により、登録IDや順序が変わる場合があります。','warn')}
   ${r.token?'<label class="checkbox"><input type="checkbox" required>上記の1ワールドに限り、VRChat への変更を許可する</label>':''}`,
   r.token?`公式に反映（${r.count} 操作）`:'',async()=>{
     afterClose=null
-    await applyRefresh('sync',{token:r.token},()=> '公式への反映と再取得による照合が完了しました')
-  },{danger:true,wide:true,afterClose:()=>run('分類を再読み込みしています',()=>reload())})
+    const ok=await applyRefresh('sync',{token:r.token},()=> '公式への反映と再取得による照合が完了しました')
+    if(ok&&want)downloadArea('VRChat')
+  },{danger:true,wide:true,afterClose:()=>run('分類を再読み込みしています',async()=>{
+    await reload()
+    if(want)downloadArea('VRChat')
+  })})
   modal.dataset.progress='公式の所属を確認して変更を適用しています'
  })
  modal.dataset.progress='VRChat に接続しています'
@@ -717,6 +859,7 @@ const actions={
  settings:()=>settings(),
  images:()=>run('保存画像を調べています',images),
  imageOne:()=>run('保存画像を調べています',()=>images(selected)),
+ cancelImages,
  closeDialog:dismiss,
  keepEditing:()=>{$('#discard').hidden=true},
  discard:closeDialog,
@@ -726,6 +869,7 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('button[data-action]')
  if(!b||busy||b.disabled)return
  const action=b.dataset.action
+ if(downloading&&imageConflicts.has(action)){toast('画像の取得後に操作できます。先に取得を中止することもできます。');return}
  if(dirty&&action==='session'){showError(Error('設定を保存するか、編集を終了してください。'));return}
  try{
   await actions[action]?.(b,b.closest('[data-id]')?.dataset.id||selected,e)
@@ -742,7 +886,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('keydown',e=>{
  if(modal.open||busy||!db||e.isComposing)return
  if(e.ctrlKey&&e.key.toLowerCase()==='k'){e.preventDefault();$('#search').focus();$('#search').select();return}
- if(e.key==='F5'){e.preventDefault();actions.refresh();return}
+ if(e.key==='F5'){e.preventDefault();if(!downloading)actions.refresh();else toast('取得した画像は自動的に表示されます');return}
  if(e.key==='Escape'){
   if(document.activeElement===$('#search')&&term){term='';$('#search').value='';draw(true)}
   else if(many)actions.endMany()
@@ -760,7 +904,7 @@ document.addEventListener('keydown',e=>{
 let dragging=null
 document.addEventListener('dragstart',e=>{
  const card=e.target.closest('.card')
- if(!card||busy){e.preventDefault();return}
+ if(!card||busy||downloading){e.preventDefault();return}
  const id=card.dataset.id
  dragging=picked.has(id)?[...picked]:[id]
  e.dataTransfer.setData('text/plain','VRCWorldStorage')

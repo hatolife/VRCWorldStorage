@@ -16,16 +16,21 @@ type IconRepair struct{
 
 // RepairIcons は URL・ファイル名・未知項目を変更せず IconFile/IconIndex だけを修復する。
 func RepairIcons(root string,apply bool)([]IconRepair,error){
-	return repairIcons(root,apply,"")
+	return repairIcons(root,apply,nil)
 }
 
-// RepairWorldIcon は選んだ1件だけのショートカットを更新する。
-func RepairWorldIcon(root,id string)([]IconRepair,error){
-	if !ValidID(id){return nil,fmt.Errorf("invalid world ID")}
-	return repairIcons(root,true,id)
+// RepairSelectedIcons は明示したワールドのショートカットだけを更新する。
+func RepairSelectedIcons(root string,ids []string)([]IconRepair,error){
+	if len(ids)==0{return nil,fmt.Errorf("empty world selection")}
+	set:=make(map[string]bool,len(ids))
+	for _,id:=range ids {
+		if !ValidID(id)||set[id]{return nil,fmt.Errorf("invalid world ID")}
+		set[id]=true
+	}
+	return repairIcons(root,true,set)
 }
 
-func repairIcons(root string,apply bool,only string)([]IconRepair,error){
+func repairIcons(root string,apply bool,only map[string]bool)([]IconRepair,error){
 	unlock,err:=lockEdit(root)
 	if err!=nil{return nil,err}
 	defer unlock()
@@ -35,7 +40,7 @@ func repairIcons(root string,apply bool,only string)([]IconRepair,error){
 	changes:=[]pending{}
 	results:=[]IconRepair{}
 	for _,e:=range s.Entries{
-		if only!=""&&e.ID!=only{continue}
+		if only!=nil&&!only[e.ID]{continue}
 		icon:=filepath.Join(root,"data","cache","icons",e.ID+".ico")
 		if err:=safepath.Check(icon);os.IsNotExist(err){continue}else if err!=nil{return nil,err}
 		info,err:=os.Lstat(icon)

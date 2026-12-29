@@ -32,7 +32,7 @@ func NewPublicFetcher() *PublicFetcher {
 			Timeout:25*time.Second,
 			Transport:&http.Transport{Proxy:nil,DisableCompression:true,DisableKeepAlives:true,MaxConnsPerHost:1,DialContext:(&net.Dialer{Timeout:10*time.Second,Control:publicAddressOnly}).DialContext},
 		},
-		interval:2*time.Second,
+		interval:time.Second,
 	}
 	f.client.CheckRedirect=f.checkRedirect
 	return f
@@ -76,8 +76,10 @@ func (f *PublicFetcher) Fetch(ctx context.Context,root,id,value string)(bool,err
 	if err!=nil{return false,fmt.Errorf("invalid thumbnail request")}
 	req.Header.Set("User-Agent","VRCWorldStorage/0.0.1 https://github.com/hatolife/VRCWorldStorage/issues")
 	req.Header.Set("Accept","image/png, image/jpeg")
+	// Space the starts of the sequential requests. Slow responses never
+	// accumulate permits for a burst of catch-up requests.
+	f.next=time.Now().Add(f.interval)
 	resp,err:=f.client.Do(req)
-	defer func(){f.next=time.Now().Add(f.interval)}()
 	if err!=nil{return false,fmt.Errorf("thumbnail network request failed")}
 	defer resp.Body.Close()
 	if resp.StatusCode==404{return false,nil}

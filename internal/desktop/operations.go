@@ -63,7 +63,7 @@ type RecoveryReview struct {
 }
 
 func (s *Service) operations(ctx context.Context, q Request) (any, error) {
-	if s.offline && q.Action != "import" && q.Action != "recovery" && !(q.Action == "thumbnails" && q.Limit == 0) {
+	if s.offline && q.Action != "import" && q.Action != "recovery" {
 		return nil, fmt.Errorf("オフライン試験では通信しません。")
 	}
 	switch q.Action {
@@ -114,11 +114,24 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 		}
 		return status.State, nil
 	case "import", "thumbnails", "official":
-		s.clear()
-		if q.Action == "thumbnails" && q.Limit > 0 {
+		if q.Action == "thumbnails" {
+			if q.Limit < 1 || q.Limit > 400 || q.Limit != len(q.IDs) {
+				return nil, fmt.Errorf("画像の取得対象は1〜400件です。")
+			}
+			seen := map[string]bool{}
+			for _, id := range q.IDs {
+				if _, ok := s.titles[id]; !ok || seen[id] {
+					return nil, fmt.Errorf("画像を取得するワールドをもう一度選んでください。")
+				}
+				seen[id] = true
+			}
+			s.imageMu.Lock()
+			if s.cancelImages != nil {
+				s.imageMu.Unlock()
+				return nil, fmt.Errorf("すでに画像の取得中です。")
+			}
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithCancel(ctx)
-			s.imageMu.Lock()
 			s.cancelImages = cancel
 			s.imageMu.Unlock()
 			defer func() {
@@ -127,6 +140,8 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 				s.imageMu.Unlock()
 				cancel()
 			}()
+		} else {
+			s.clear()
 		}
 		if err := s.checkPending(); err != nil {
 			return nil, err
@@ -149,19 +164,8 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 			}
 			return r, nil
 		case "thumbnails":
-			if q.ID != "" {
-				if _, ok := s.titles[q.ID]; !ok || q.Limit > 1 {
-					return nil, fmt.Errorf("画像を取得するワールドをもう一度選んでください。")
-				}
-			}
-			if q.Limit < 0 || q.Limit > 400 {
-				return nil, fmt.Errorf("画像の取得上限は1〜400件です。")
-			}
 			r, err := s.fetch(ctx, s.root, thumbnails.Options{
-				Only: q.ID, Apply: q.Limit > 0, Limit: max(1, q.Limit), Log: s.log,
-				Progress: func(n, total int) {
-					s.progress(fmt.Sprintf("公開画像を取得しています　%d / %d", n, total))
-				},
+				IDs: q.IDs, Apply: true, Limit: q.Limit, Log: s.log, Progress: s.ImageProgress,
 			})
 			if err != nil && !errors.Is(err, context.Canceled) {
 				s.log(diagnostic.Error, "thumbnail error: %v", err)

@@ -58,7 +58,7 @@ type Preview struct {
 type Service struct {
 	root, bin     string
 	logger        *diagnostic.Logger
-	mu            sync.Mutex
+	mu            sync.RWMutex
 	titles        map[string]string
 	edit          *favorites.EditPlan
 	editToken     string
@@ -67,15 +67,16 @@ type Service struct {
 	recovery      *syncplan.Journal
 	recoveryToken string
 	// Only the native shell supplies these capabilities.
-	Open         func(string) error
-	Progress     func(string)
-	run          toolRunner
-	connect      connector
-	start        connector
-	fetch        func(context.Context, string, thumbnails.Options) (thumbnails.Result, error)
-	imageMu      sync.Mutex
-	cancelImages context.CancelFunc
-	offline      bool
+	Open          func(string) error
+	Progress      func(string)
+	ImageProgress func(thumbnails.Progress)
+	run           toolRunner
+	connect       connector
+	start         connector
+	fetch         func(context.Context, string, thumbnails.Options) (thumbnails.Result, error)
+	imageMu       sync.Mutex
+	cancelImages  context.CancelFunc
+	offline       bool
 }
 
 func New(c app.Context, bin string, l *diagnostic.Logger, offline bool) (*Service, error) {
@@ -134,15 +135,24 @@ func (s *Service) Handle(ctx context.Context, input string) (out Response) {
 		}
 		return
 	}
-	if !s.mu.TryLock() {
+	// A public download may last minutes. Navigation and personal notes do
+	// not change classification or a download selection. Serialize edits
+	// to the personal file using updateBook's own lock and revision check.
+	shared := q.Action == "thumbnails" || q.Action == "preferences" || q.Action == "annotate" || q.Action == "open"
+	if shared && s.mu.TryRLock() {
+		defer s.mu.RUnlock()
+	} else if !shared && s.mu.TryLock() {
+		defer s.mu.Unlock()
+	} else {
 		out.Error = "別の操作が進行中です。完了をお待ちください。"
 		return
 	}
-	defer s.mu.Unlock()
 	started := time.Now()
 	defer func() {
 		if recover() != nil {
-			s.clear()
+			if !shared {
+				s.clear()
+			}
 			out.Error = "処理を中断しました。再読み込みして保存状態を確認してください。"
 		}
 		s.log(diagnostic.Info, "desktop op=%q ok=%t elapsed=%s", q.Action, out.Error == "", time.Since(started))

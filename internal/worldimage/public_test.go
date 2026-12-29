@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fakeTransport func(*http.Request)(*http.Response,error)
@@ -30,6 +31,8 @@ func TestPublicThumbnail(t *testing.T){
 	var b bytes.Buffer
 	if err:=png.Encode(&b,image.NewNRGBA(image.Rect(0,0,4,4)));err!=nil{t.Fatal(err)}
 	f:=NewPublicFetcher()
+	if f.interval!=time.Second{t.Fatal("public request interval",f.interval)}
+	defer f.Close()
 	f.interval=0
 	calls:=0
 	status:=429
@@ -44,7 +47,15 @@ func TestPublicThumbnail(t *testing.T){
 		if ok,err:=f.Fetch(ctx,root,id,url);ok||err==nil{t.Fatal("accepted status",v)}
 	}
 	status=404
+	f.interval=time.Second
+	issued:=time.Now()
 	if ok,err:=f.Fetch(ctx,root,id,url);ok||err!=nil{t.Fatal(ok,err)}
+	if f.next.Before(issued.Add(time.Second)){t.Fatal("request interval was not reserved")}
+	cancelled,cancel:=context.WithCancel(ctx)
+	cancel()
+	if _,err:=f.Fetch(cancelled,root,id,url);err!=context.Canceled||calls!=6{t.Fatal("request was not cancelled during throttle",err,calls)}
+	f.interval=0
+	f.next=time.Time{}
 	status=200
 	if ok,err:=f.Fetch(ctx,root,id,url);!ok||err!=nil{t.Fatal(ok,err)}
 	if ok,err:=f.Fetch(ctx,root,id,url);!ok||err!=nil{t.Fatal(ok,err)}

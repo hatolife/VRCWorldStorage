@@ -32,8 +32,8 @@ func TestRepairOnlySelectedWorld(t *testing.T) {
 		if _, err := Add(root, "", id, id); err != nil {t.Fatal(err)}
 		if err := os.WriteFile(filepath.Join(dir,id+".ico"),[]byte("fixture"),0600);err!=nil{t.Fatal(err)}
 	}
-	if _, err := RepairWorldIcon(root, ""); err == nil {t.Fatal("accepted empty target")}
-	repaired, err := RepairWorldIcon(root, a)
+	if _, err := RepairSelectedIcons(root,nil); err == nil {t.Fatal("accepted empty target")}
+	repaired, err := RepairSelectedIcons(root, []string{a})
 	if err!=nil || len(repaired)!=1 || !strings.Contains(repaired[0].Path, a){t.Fatal(repaired, err)}
 	remaining, err := RepairIcons(root, false)
 	if err!=nil || len(remaining)!=1 || !strings.Contains(remaining[0].Path, b){t.Fatal(remaining, err)}

@@ -20,6 +20,7 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/desktop"
 	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
 	"github.com/hatolife/VRCWorldStorage/internal/safepath"
+	"github.com/hatolife/VRCWorldStorage/internal/thumbnails"
 	"github.com/hatolife/VRCWorldStorage/internal/worldimage"
 	"github.com/wailsapp/go-webview2/pkg/edge"
 	"github.com/wailsapp/go-webview2/webviewloader"
@@ -129,6 +130,7 @@ func start(smoke bool) error {
 		return nil
 	}
 	api.Progress = func(text string) { h.send(map[string]string{"progress": text}) }
+	api.ImageProgress = func(p thumbnails.Progress) { h.send(map[string]thumbnails.Progress{"imageProgress": p}) }
 	w.Embed(h.hwnd)
 	if smoke {
 		w.Init("window.vrcwsSmoke=true")

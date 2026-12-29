@@ -129,25 +129,31 @@ func TestSelectedThumbnail(t *testing.T) {
 	v := call(t, s, Request{Action: "library"}).(Library)
 	s.titles[worldID] = "保存済み"
 	var calls []bool
+	var events []thumbnails.Progress
+	s.ImageProgress = func(p thumbnails.Progress) { events = append(events, p) }
+	saved := thumbnails.Progress{Current: 1, Total: 1, Downloaded: 1, SavedID: worldID}
 	s.fetch = func(_ context.Context, root string, options thumbnails.Options) (thumbnails.Result, error) {
-		if options.Only != worldID || options.Limit != 1 || root != s.root {
+		if !reflect.DeepEqual(options.IDs, []string{worldID}) || options.Limit != 1 || root != s.root {
 			t.Fatal("incorrect download scope")
 		}
 		calls = append(calls, options.Apply)
-		return thumbnails.Result{}, nil
+		options.Progress(saved)
+		return thumbnails.Result{Requests: 1, Downloaded: 1}, nil
 	}
-	q := Request{Action: "thumbnails", Revision: v.Revision, ID: worldID}
-	call(t, s, q)
-	q.Limit = 1
+	q := Request{Action: "thumbnails", Revision: v.Revision, IDs: []string{worldID}, Limit: 1}
 	rejected(t, s, q)
 	s.offline = false
 	call(t, s, q)
 	q.Limit = 2
 	rejected(t, s, q)
-	q.ID = "../invalid"
+	q.IDs = []string{worldID, worldID}
+	rejected(t, s, q)
+	q.IDs = []string{"../invalid"}
 	q.Limit = 1
 	rejected(t, s, q)
-	if !reflect.DeepEqual(calls, []bool{false, true}) {
+	q.IDs = nil
+	rejected(t, s, q)
+	if !reflect.DeepEqual(calls, []bool{true}) || !reflect.DeepEqual(events, []thumbnails.Progress{saved}) {
 		t.Fatalf("incorrect download scope %v", calls)
 	}
 }
@@ -156,22 +162,31 @@ func TestStopActiveImageRequest(t *testing.T) {
 	s := serviceForTest(t)
 	s.offline = false
 	v := call(t, s, Request{Action: "library"}).(Library)
+	s.titles[worldID] = "写真"
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	started := make(chan struct{})
 	s.fetch = func(ctx context.Context, _ string, _ thumbnails.Options) (thumbnails.Result, error) {
 		close(started)
 		<-ctx.Done()
-		return thumbnails.Result{Downloaded: 3}, ctx.Err()
+		return thumbnails.Result{Downloaded: 1}, ctx.Err()
 	}
 	response := make(chan Response, 1)
 	go func() {
-		response <- s.Handle(ctx, fmt.Sprintf(`{"seq":1,"action":"thumbnails","limit":10,"revision":%q}`, v.Revision))
+		response <- s.Handle(ctx, fmt.Sprintf(`{"seq":1,"action":"thumbnails","limit":1,"ids":[%q],"revision":%q}`, worldID, v.Revision))
 	}()
 	select {
 	case <-started:
 	case <-ctx.Done():
 		t.Fatal("image request never started")
+	}
+	if r := s.Handle(ctx, fmt.Sprintf(`{"seq":4,"action":"annotate","id":%q,"revision":"missing","note":{"memo":"写真"}}`, worldID)); r.Error != "" {
+		t.Fatal("blocked memo", r)
+	}
+	for _, msg := range []string{`{"seq":5,"action":"official"}`, fmt.Sprintf(`{"seq":6,"action":"thumbnails","limit":1,"ids":[%q],"revision":%q}`, worldID, v.Revision)} {
+		if r := s.Handle(ctx, msg); r.Error == "" {
+			t.Fatal("concurrent operation allowed", r)
+		}
 	}
 	const stop = `{"seq":2,"action":"cancelImages"}`
 	if s.Handle(ctx, stop).Result != true {
@@ -179,7 +194,7 @@ func TestStopActiveImageRequest(t *testing.T) {
 	}
 	r := <-response
 	summary, ok := r.Result.(ImageSummary)
-	if !ok || r.Error != "" || !summary.Cancelled || summary.Downloaded != 3 || s.Handle(ctx, stop).Result != false {
+	if !ok || r.Error != "" || !summary.Cancelled || summary.Downloaded != 1 || s.Handle(ctx, stop).Result != false {
 		t.Fatal("bad cancellation", r)
 	}
 }

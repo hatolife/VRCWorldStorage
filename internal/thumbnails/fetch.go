@@ -31,15 +31,60 @@ type Result struct {
 type Options struct {
 	Apply    bool
 	Limit    int
-	Only     string
+	IDs      []string // nil selects every classified world. Empty selections fail closed.
 	Log      func(diagnostic.Level, string, ...any)
-	Progress func(int, int)
+	Progress func(Progress)
+}
+
+type Progress struct {
+	Current    int    `json:"current"`
+	Total      int    `json:"total"`
+	Downloaded int    `json:"downloaded"`
+	SavedID    string `json:"savedId,omitempty"`
+	MissingID  string `json:"missingId,omitempty"`
+}
+
+// Source returns the approved thumbnail URL and whether the world is public.
+// The UI receives only the availability flag, never a URL to request itself.
+func Source(w archive.World) (string, bool) {
+	if w.Latest == nil || w.Latest.Info.ReleaseStatus == nil || *w.Latest.Info.ReleaseStatus != "public" {
+		return "", false
+	}
+	p := w.Latest.Info.ThumbnailImageURL
+	if p == nil || !worldimage.PublicThumbnailURL(*p) {
+		return "", true
+	}
+	return *p, true
+}
+
+// Preserve the selected view order and never widen a subset to the full library.
+func selectEntries(entries []favorites.Entry, ids []string) ([]favorites.Entry, error) {
+	if ids == nil {
+		return entries, nil
+	}
+	if len(ids) == 0 || len(ids) > 400 {
+		return nil, fmt.Errorf("invalid thumbnail selection size")
+	}
+	index := make(map[string]favorites.Entry, len(entries))
+	for _, entry := range entries {
+		index[entry.ID] = entry
+	}
+	out := make([]favorites.Entry, 0, len(ids))
+	for _, id := range ids {
+		entry, ok := index[id]
+		if !ok || !favorites.ValidID(id) {
+			return nil, fmt.Errorf("unknown or duplicate selected world")
+		}
+		out = append(out, entry)
+		delete(index, id)
+	}
+	return out, nil
 }
 
 // 既存分類の正本だけを対象とする。プレビューでは外部通信も画像更新も行わない。
 func Run(ctx context.Context, root string, options Options) (r Result, retErr error) {
-	apply, limit, only := options.Apply, options.Limit, options.Only
-	if limit < 1 || limit > 400 || only != "" && !favorites.ValidID(only) {
+	apply, limit := options.Apply, options.Limit
+	if limit < 1 || limit > 400 {
 		return r, fmt.Errorf("invalid image selection")
 	}
 	log := options.Log
@@ -71,18 +116,9 @@ func Run(ctx context.Context, root string, options Options) (r Result, retErr er
 	if err != nil {
 		return r, err
 	}
-	if only != "" {
-		found := false
-		for _, entry := range state.Entries {
-			if entry.ID == only {
-				state.Entries = []favorites.Entry{entry}
-				found = true
-				break
-			}
-		}
-		if !found {
-			return r, fmt.Errorf("selected world not classified")
-		}
+	state.Entries, err = selectEntries(state.Entries, options.IDs)
+	if err != nil {
+		return r, err
 	}
 	worlds, err := archive.List(root)
 	if err != nil {
@@ -98,6 +134,7 @@ func Run(ctx context.Context, root string, options Options) (r Result, retErr er
 	}
 	type candidate struct{ id, url string }
 	list := []candidate{}
+	var existing []string
 	for _, e := range state.Entries {
 		if err := ctx.Err(); err != nil {
 			return r, err
@@ -116,18 +153,19 @@ func Run(ctx context.Context, root string, options Options) (r Result, retErr er
 		}
 		if thumb || full {
 			r.Existing++
+			existing = append(existing, w.ID)
 			continue
 		}
-		if w.Latest == nil || w.Latest.Info.ReleaseStatus == nil || *w.Latest.Info.ReleaseStatus != "public" {
+		url, public := Source(w)
+		if !public {
 			r.SkippedNonPublic++
 			continue
 		}
-		p := w.Latest.Info.ThumbnailImageURL
-		if p == nil || !worldimage.PublicThumbnailURL(*p) {
+		if url == "" {
 			r.UnsupportedURL++
 			continue
 		}
-		list = append(list, candidate{w.ID, *p})
+		list = append(list, candidate{w.ID, url})
 	}
 	r.Eligible = len(list)
 	r.Deferred = len(list)
@@ -139,10 +177,10 @@ func Run(ctx context.Context, root string, options Options) (r Result, retErr er
 	defer func() {
 		var changes []favorites.IconRepair
 		var err error
-		if only == "" {
+		if options.IDs == nil {
 			changes, err = favorites.RepairIcons(root, true)
 		} else {
-			changes, err = favorites.RepairWorldIcon(root, only)
+			changes, err = favorites.RepairSelectedIcons(root, options.IDs)
 		}
 		r.RepairedIcons = len(changes)
 		if err != nil && retErr == nil {
@@ -151,23 +189,17 @@ func Run(ctx context.Context, root string, options Options) (r Result, retErr er
 	}()
 	f := worldimage.NewPublicFetcher()
 	defer f.Close()
-	for _, e := range state.Entries {
+	for _, id := range existing {
 		if err := ctx.Err(); err != nil {
 			return r, err
 		}
-		w := byID[e.ID]
-		thumb, err := worldimage.Has(root, w.ID, "thumbnail")
-		if err != nil {
+		if _, err := worldimage.Generate(root, id); err != nil {
 			return r, err
 		}
-		full, err := worldimage.Has(root, w.ID, "image")
-		if err != nil {
-			return r, err
-		}
-		if thumb || full {
-			if _, err := worldimage.Generate(root, w.ID); err != nil {
-				return r, err
-			}
+	}
+	report := func(saved, missing string) {
+		if options.Progress != nil {
+			options.Progress(Progress{Current: r.Requests, Total: min(limit, len(list)), Downloaded: r.Downloaded, SavedID: saved, MissingID: missing})
 		}
 	}
 	for _, v := range list {
@@ -178,9 +210,7 @@ func Run(ctx context.Context, root string, options Options) (r Result, retErr er
 			return r, err
 		}
 		r.Requests++
-		if options.Progress != nil {
-			options.Progress(r.Requests, min(limit, len(list)))
-		}
+		report("", "")
 		log(diagnostic.Info, "public thumbnail request %d/%d world=%s", r.Requests, min(limit, len(list)), v.id)
 		ok, err := f.Fetch(ctx, root, v.id, v.url)
 		if err != nil {
@@ -192,9 +222,14 @@ func Run(ctx context.Context, root string, options Options) (r Result, retErr er
 		r.Deferred--
 		if !ok {
 			r.NotFound++
+			if err := rememberMissing(root, v.id, v.url); err != nil {
+				log(diagnostic.Warn, "could not cache thumbnail 404 (%T)", err)
+			}
+			report("", v.id)
 			continue
 		}
 		r.Downloaded++
+		report(v.id, "")
 		if _, err := worldimage.Generate(root, v.id); err != nil {
 			return r, err
 		}

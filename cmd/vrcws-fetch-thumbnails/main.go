@@ -31,12 +31,12 @@ func run() (code int) {
 	flags := flag.NewFlagSet("fetch-thumbnails", flag.ContinueOnError)
 	apply := flags.Bool("apply", false, "explicitly enable unauthenticated public image requests")
 	limit := flags.Int("limit", 20, "maximum requests in this run (1-400)")
-	var only string
+	var ids []string
 	flags.Func("world-id", "restrict preview, requests and icon repair to one classified world", func(id string) error {
-		if only != "" || !favorites.ValidID(id) {
+		if ids != nil || !favorites.ValidID(id) {
 			return fmt.Errorf("expected one VRChat world ID")
 		}
-		only = id
+		ids = []string{id}
 		return nil
 	})
 	if err := flags.Parse(args); err != nil || flags.NArg() != 0 || *limit < 1 || *limit > 400 {
@@ -58,7 +58,7 @@ func run() (code int) {
 	}()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	r, err := thumbnails.Run(ctx, c.Root, thumbnails.Options{Apply: *apply, Limit: *limit, Only: only, Log: l.Log})
+	r, err := thumbnails.Run(ctx, c.Root, thumbnails.Options{Apply: *apply, Limit: *limit, IDs: ids, Log: l.Log})
 	if err != nil {
 		r.Stopped = err.Error()
 		l.Log(diagnostic.Error, "%v", err)
