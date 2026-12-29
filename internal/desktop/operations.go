@@ -26,7 +26,12 @@ type connector func(context.Context) (broker, error)
 
 func connectBroker(ctx context.Context) (broker, error) { return authbroker.Connect(ctx) }
 func (s *Service) startBroker(ctx context.Context) (broker, error) {
-	return authbroker.ConnectOrStartFrom(ctx, s.bin)
+	return authbroker.ConnectOrStartFrom(ctx, s.bin, true)
+}
+
+type LoginStatus struct {
+	State  string `json:"state"`
+	Window bool   `json:"window"`
 }
 
 type ImportSummary struct {
@@ -96,7 +101,7 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 		c, err := s.connect(call)
 		if err != nil {
 			if q.Action == "session" {
-				return "disconnected", nil
+				return LoginStatus{State: "disconnected"}, nil
 			}
 			return nil, fmt.Errorf("常駐認証に接続できません。別の処理が終わってから再確認してください。")
 		}
@@ -110,9 +115,9 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 		}
 		status, err := c.Status(call)
 		if err != nil {
-			return "disconnected", nil
+			return LoginStatus{State: "disconnected"}, nil
 		}
-		return status.State, nil
+		return LoginStatus{State: status.State, Window: status.SupportsWindow()}, nil
 	case "import", "thumbnails", "official":
 		if q.Action == "thumbnails" {
 			if q.Limit < 1 || q.Limit > 400 || q.Limit != len(q.IDs) {
@@ -176,7 +181,7 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 			var r officialResult
 			// This process is never allowed to apply changes. Confirmation of a fresh
 			// review happens separately, and does not rely on control of the child stdin.
-			err := s.run(ctx, "auth-session", []string{"--apply", "--read-only"}, &r)
+			err := s.run(ctx, "auth-session", []string{"--apply", "--read-only", "--window"}, &r)
 			if r.Cancelled {
 				return nil, fmt.Errorf("認証が中止されました。")
 			}

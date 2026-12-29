@@ -52,8 +52,9 @@ func run()(code int){
 	flags:=flag.NewFlagSet("auth-session",flag.ContinueOnError)
 	apply:=flags.Bool("apply",false,"本人アカウントの実験的認証")
 	readOnly:=flags.Bool("read-only",false,"実同期を無効にする")
+	window:=flags.Bool("window",false,"専用のログイン画面を使用する")
 	verifyPlan:=flags.String("verify-plan","","保存済み同期計画を通信なしで検証する")
-	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0||(*verifyPlan!=""&&(*apply||*readOnly)){return 2}
+	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0||(*verifyPlan!=""&&(*apply||*readOnly))||(*window&&(!*apply||!*readOnly)){return 2}
 	l,err:=c.Logger("vrcws-auth-session",os.Stderr)
 	if err!=nil{fmt.Fprintln(os.Stderr,"WARN:",err)}
 	if l==nil{return 1}
@@ -70,7 +71,7 @@ func run()(code int){
 	ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt)
 	defer stop()
 	r:=result{Mode:"offline",State:vrchatapi.AuthUnknown}
-	if *apply{r,err=interactive(ctx,c.Root,l,*readOnly)}
+	if *apply{r,err=interactive(ctx,c.Root,l,*readOnly,*window)}
 	if err!=nil{r.Stopped=err.Error();l.Log(diagnostic.Error,"%v",err)}
 	if err:=json.NewEncoder(os.Stdout).Encode(r);err!=nil{return 1}
 	if r.Stopped!=""{return 1}
@@ -78,7 +79,7 @@ func run()(code int){
 }
 
 // 実認証は本人の端末の対話操作だけで開始する。秘密はログ・引数・ファイルへ出さない。
-func interactive(ctx context.Context,root string,l *diagnostic.Logger,readOnly bool)(r result,retErr error){
+func interactive(ctx context.Context,root string,l *diagnostic.Logger,readOnly,window bool)(r result,retErr error){
 	r.Mode="broker"
 	r.State=vrchatapi.AuthUnknown
 	in:=bufio.NewReader(os.Stdin)
@@ -87,7 +88,7 @@ func interactive(ctx context.Context,root string,l *diagnostic.Logger,readOnly b
 	if !approved{r.Cancelled=true;return r,nil}
 	if err:=ctx.Err();err!=nil{return r,err}
 	fmt.Fprintln(os.Stderr,"常駐認証プロセスに接続します。認証が必要な場合は、別の認証ウィンドウで操作してください。")
-	s,err:=authbroker.ConnectOrStart(ctx)
+	s,err:=authbroker.ConnectOrStart(ctx,window)
 	if err!=nil{return r,err}
 	defer s.Close()
 	r.AuthBrokerBuild=s.Info.Build

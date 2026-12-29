@@ -16,6 +16,7 @@ import (
 type Client struct {
 	conn net.Conn
 	Info Response
+	window bool
 }
 var _ remote.Client=(*Client)(nil)
 
@@ -55,7 +56,15 @@ func(c *Client)call(ctx context.Context,q Request,out any)(Response,error){
 	return r,nil
 }
 func(c *Client)Status(ctx context.Context)(Response,error){return c.call(ctx,Request{Operation:"status"},nil)}
-func(c *Client)Ensure(ctx context.Context)(Response,error){return c.call(ctx,Request{Operation:"ensure"},nil)}
+func (r Response) SupportsWindow()bool{
+	for _,cap:=range r.Capabilities{if cap=="ensure-window"{return true}}
+	return false
+}
+func (c *Client) Ensure(ctx context.Context)(Response,error){
+	op:="ensure"
+	if c.window{op="ensure-window"}
+	return c.call(ctx,Request{Operation:op},nil)
+}
 func(c *Client)Stop(ctx context.Context)error{_,err:=c.call(ctx,Request{Operation:"stop"},nil);return err}
 func(c *Client)CaptureFavorites(ctx context.Context)(vrchatapi.Snapshot,error){
 	var s vrchatapi.Snapshot

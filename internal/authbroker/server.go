@@ -47,6 +47,7 @@ type Server struct {
 	Backend Backend
 	Build string
 	Report func(string)
+	EnsureWindow func(context.Context)(bool,bool,error)
 }
 
 type worldResult struct{ World vrcx.World; Available bool }
@@ -82,7 +83,7 @@ func(s *Server)serveConn(ctx context.Context,c net.Conn)(stop bool){
 			return false
 		}
 		if !hello&&q.Operation!="hello"{return false}
-		if s.Report!=nil{switch q.Operation{case "hello","status","ensure","capture","world-detail","bind","read","world","add","delete","stop":s.Report(q.Operation)}}
+		if s.Report!=nil{switch q.Operation{case "hello","status","ensure","ensure-window","capture","world-detail","bind","read","world","add","delete","stop":s.Report(q.Operation)}}
 		call,cancel:=context.WithTimeout(ctx,45*time.Minute)
 		var data any
 		var err error
@@ -90,11 +91,16 @@ func(s *Server)serveConn(ctx context.Context,c net.Conn)(stop bool){
 		case "hello":
 			hello=true
 			r.Capabilities=[]string{"ensure","status","capture","world-detail","bind","read","world","add","delete","stop"}
+			if s.EnsureWindow!=nil{r.Capabilities=append(r.Capabilities,"ensure-window")}
 		case "status":
-		case "ensure":
+			if s.EnsureWindow!=nil{r.Capabilities=[]string{"ensure-window"}}
+		case "ensure","ensure-window":
 			bound=nil
 			writeAllowed=false
-			r.Cancelled,r.Reused,err=s.Backend.Ensure(call)
+			if q.Operation=="ensure-window"{
+				if s.EnsureWindow==nil{err=fmt.Errorf("この認証プロセスはログイン画面に対応していません。");break}
+				r.Cancelled,r.Reused,err=s.EnsureWindow(call)
+			}else{r.Cancelled,r.Reused,err=s.Backend.Ensure(call)}
 		case "capture":
 			if s.Backend.State()!=vrchatapi.AuthAuthenticated{err=fmt.Errorf("認証済みセッションが必要です。");break}
 			data,err=s.Backend.CaptureFavorites(call)

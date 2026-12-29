@@ -258,7 +258,7 @@ func fakeService(t *testing.T) (*Service, *fakeBroker) {
 	s.start = s.connect
 	count := 0
 	s.run = func(ctx context.Context, tool string, args []string, dest any) error {
-		if tool != "auth-session" || !reflect.DeepEqual(args, []string{"--apply", "--read-only"}) {
+		if tool != "auth-session" || !reflect.DeepEqual(args, []string{"--apply", "--read-only", "--window"}) {
 			t.Fatalf("unapproved tool %s %v", tool, args)
 		}
 		count++
@@ -279,7 +279,7 @@ func fakeService(t *testing.T) (*Service, *fakeBroker) {
 func TestLoginOnly(t *testing.T) {
 	s, b := fakeService(t)
 	call(t, s, Request{Action: "login"})
-	if call(t, s, Request{Action: "session"}) != "authenticated" || b.writes != 0 || b.allowed || call(t, s, Request{Action: "library"}).(Library).HasBaseline {
+	if call(t, s, Request{Action: "session"}).(LoginStatus).State != "authenticated" || b.writes != 0 || b.allowed || call(t, s, Request{Action: "library"}).(Library).HasBaseline {
 		t.Fatal("authentication must not import or request write access")
 	}
 }

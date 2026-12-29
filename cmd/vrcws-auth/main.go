@@ -25,7 +25,8 @@ func main(){
 func run()error{
 	ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt)
 	defer stop()
-	if len(os.Args)==1||len(os.Args)==2&&os.Args[1]=="serve"{return serve(ctx)}
+	if len(os.Args)==1||len(os.Args)==2&&os.Args[1]=="serve"{return serve(ctx,false)}
+	if len(os.Args)==2&&os.Args[1]=="serve-gui"{return serve(ctx,true)}
 	exe,err:=os.Executable()
 	if err!=nil{return err}
 	_,args,err:=app.Parse(os.Args[1:],exe)
@@ -48,8 +49,8 @@ func run()error{
 }
 
 // 認証用のコンソールとログをビルド別の作業フォルダから分離する。
-func serve(ctx context.Context)error{
-	if err:=attachConsole();err!=nil{return err}
+func serve(ctx context.Context,window bool)error{
+	if !window{if err:=attachConsole();err!=nil{return err}}
 	listener,err:=authbroker.Listen()
 	if err!=nil{return fmt.Errorf("認証プロセスが既に起動しているか、名前付きパイプを作成できません: %w",err)}
 	defer listener.Close()
@@ -63,7 +64,10 @@ func serve(ctx context.Context)error{
 	defer session.Close()
 	session.Report=func(v string){l.Log(diagnostic.Info,"%s",v)}
 	in:=bufio.NewReader(os.Stdin)
-	server:=authbroker.Server{Build:buildinfo.String(),Backend:authbroker.SessionBackend{Session:session,Login:func(ctx context.Context,s *vrchatapi.Session)(bool,error){return login(ctx,in,s)}},Report:func(v string){l.Log(diagnostic.Debug,"operation=%s",v)}}
+	ui:=authbroker.SessionBackend{Session:session,Login:loginWindow}
+	backend:=ui
+	if !window{backend.Login=func(ctx context.Context,s *vrchatapi.Session)(bool,error){return login(ctx,in,s)}}
+	server:=authbroker.Server{Build:buildinfo.String(),Backend:backend,EnsureWindow:ui.Ensure,Report:func(v string){l.Log(diagnostic.Debug,"operation=%s",v)}}
 	fmt.Fprintln(os.Stderr,"VRCWorldStorage 常駐認証プロセス")
 	fmt.Fprintf(os.Stderr,"ビルド: %s / 通信プロトコル: %d\n",buildinfo.String(),authbroker.Protocol)
 	fmt.Fprintln(os.Stderr,"このウィンドウは開いたままにしてください。認証が必要なときにここへ案内を表示します。")
@@ -104,7 +108,7 @@ func login(ctx context.Context,in *bufio.Reader,s *vrchatapi.Session)(bool,error
 // 管理用の入口。終了操作だけが常駐セッションをログアウトする。
 func control(ctx context.Context)error{
 	if err:=requireConsole();err!=nil{return err}
-	c,err:=authbroker.ConnectOrStart(ctx)
+	c,err:=authbroker.ConnectOrStart(ctx,false)
 	if err!=nil{return err}
 	defer c.Close()
 	r,err:=c.Status(ctx)
