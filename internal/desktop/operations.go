@@ -16,12 +16,16 @@ type broker interface {
 	remote.Client
 	Bind(context.Context, string, bool) error
 	Status(context.Context) (authbroker.Response, error)
+	Ensure(context.Context) (authbroker.Response, error)
 	Stop(context.Context) error
 	Close()
 }
 type connector func(context.Context) (broker, error)
 
 func connectBroker(ctx context.Context) (broker, error) { return authbroker.Connect(ctx) }
+func (s *Service) startBroker(ctx context.Context) (broker, error) {
+	return authbroker.ConnectOrStartFrom(ctx, s.bin)
+}
 
 type ImportSummary struct {
 	Worlds                            int
@@ -49,8 +53,10 @@ type SyncReview struct {
 }
 type RecoveryReview struct {
 	Recovery
-	Token    string   `json:"token"`
-	Rollback []Change `json:"rollback"`
+	Token       string   `json:"token"`
+	Rollback    []Change `json:"rollback"`
+	Unconfirmed *Change  `json:"unconfirmed,omitempty"`
+	Original    string   `json:"original,omitempty"`
 }
 
 func (s *Service) operations(ctx context.Context, q Request) (any, error) {
@@ -58,6 +64,25 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 		return nil, fmt.Errorf("オフライン試験では通信しません。")
 	}
 	switch q.Action {
+	case "login":
+		s.clear()
+		c, err := s.start(ctx)
+		if err != nil {
+			return nil, err
+		}
+		defer c.Close()
+		s.progress("必要に応じて別の認証ウィンドウでログインしてください")
+		r, err := c.Ensure(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if r.Cancelled {
+			return nil, fmt.Errorf("認証を中止しました。")
+		}
+		if r.State != "authenticated" {
+			return nil, fmt.Errorf("認証を完了できませんでした。")
+		}
+		return true, nil
 	case "session", "logout":
 		timeout := 4 * time.Second
 		if q.Action == "logout" {
@@ -110,11 +135,17 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 		case "thumbnails":
 			var r ImageSummary
 			args := []string{}
+			if q.ID != "" {
+				if _, ok := s.titles[q.ID]; !ok || q.Limit > 1 {
+					return nil, fmt.Errorf("画像を取得するワールドをもう一度選んでください。")
+				}
+				args = append(args, "--world-id", q.ID)
+			}
 			if q.Limit != 0 {
 				if q.Limit < 1 || q.Limit > 400 {
 					return nil, fmt.Errorf("画像の取得上限は1〜400件です。")
 				}
-				args = []string{"--apply", "--limit", fmt.Sprint(q.Limit)}
+				args = append(args, "--apply", "--limit", fmt.Sprint(q.Limit))
 			}
 			if err := s.run(ctx, "fetch-thumbnails", args, &r); err != nil {
 				return nil, fmt.Errorf("画像の処理が停止しました。保存済み %d 件。詳細はログを確認してください。", r.Downloaded)
@@ -148,7 +179,21 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 		}
 		s.recovery = j
 		s.recoveryToken = token
-		return RecoveryReview{Recovery{j.Next, len(j.Plan.Operations), j.Pending, j.Recovering, groupChanges(j.Plan.Remote, j.Plan.Desired)}, token, groupChanges(j.Expected, remote.Membership(j.Original))}, nil
+		original := remote.Membership(j.Original)
+		review := RecoveryReview{
+			Recovery: Recovery{j.Next, len(j.Plan.Operations), j.Pending, j.Recovering, groupChanges(j.Plan.Remote, j.Plan.Desired)},
+			Token:    token, Rollback: groupChanges(j.Expected, original),
+		}
+		if j.Pending {
+			op := j.Plan.Operations[j.Next]
+			next := ""
+			if op.Kind == "add" {
+				next = op.Group
+			}
+			review.Unconfirmed = &Change{op.World, remote.Membership(j.Expected)[op.World], next}
+			review.Original = original[op.World]
+		}
+		return review, nil
 	case "sync", "resume", "rollback":
 		return s.applyOfficial(ctx, q)
 	}

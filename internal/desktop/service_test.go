@@ -106,6 +106,7 @@ func TestBridgeValidation(t *testing.T) {
 	rejected(t, s, Request{Action: "open", Source: "folder", Destination: "../../", Revision: v.Revision})
 	rejected(t, s, Request{Action: "import", Source: "..", Revision: v.Revision})
 	rejected(t, s, Request{Action: "official", Revision: v.Revision})
+	rejected(t, s, Request{Action: "login"})
 	rejected(t, s, Request{Action: "thumbnails", Revision: v.Revision, Limit: 2})
 	s.mu.Lock()
 	if s.Handle(context.Background(), `{"seq":2,"action":"library"}`).Error == "" {
@@ -118,6 +119,34 @@ func TestBridgeValidation(t *testing.T) {
 	call(t, s, Request{Action: "open", Source: "favorites"})
 	if opened[0] != filepath.Join(s.root, "favorites") {
 		t.Fatal("wrong folder")
+	}
+}
+
+func TestSelectedThumbnail(t *testing.T) {
+	s := serviceForTest(t)
+	v := call(t, s, Request{Action: "library"}).(Library)
+	s.titles[worldID] = "保存済み"
+	var calls [][]string
+	s.run = func(_ context.Context, tool string, args []string, _ any) error {
+		if tool != "fetch-thumbnails" {
+			t.Fatalf("unexpected tool %s", tool)
+		}
+		calls = append(calls, args)
+		return nil
+	}
+	q := Request{Action: "thumbnails", Revision: v.Revision, ID: worldID}
+	call(t, s, q)
+	q.Limit = 1
+	rejected(t, s, q)
+	s.offline = false
+	call(t, s, q)
+	q.Limit = 2
+	rejected(t, s, q)
+	q.ID = "../invalid"
+	q.Limit = 1
+	rejected(t, s, q)
+	if !reflect.DeepEqual(calls, [][]string{{"--world-id", worldID}, {"--world-id", worldID, "--apply", "--limit", "1"}}) {
+		t.Fatalf("incorrect download scope %v", calls)
 	}
 }
 
@@ -144,8 +173,9 @@ func (f *fakeBroker) Bind(_ context.Context, a string, w bool) error {
 func (f *fakeBroker) Status(context.Context) (authbroker.Response, error) {
 	return authbroker.Response{State: "authenticated"}, nil
 }
-func (f *fakeBroker) Stop(context.Context) error { return fmt.Errorf("unexpected logout") }
-func (f *fakeBroker) Close()                     {}
+func (f *fakeBroker) Ensure(ctx context.Context) (authbroker.Response, error) { return f.Status(ctx) }
+func (f *fakeBroker) Stop(context.Context) error                              { return fmt.Errorf("unexpected logout") }
+func (f *fakeBroker) Close()                                                  {}
 func (f *fakeBroker) Add(_ context.Context, id, g string) (remote.Favorite, error) {
 	if !f.allowed || id != worldID || len(f.state.Favorites) != 0 {
 		return remote.Favorite{}, fmt.Errorf("invalid add")
@@ -176,6 +206,7 @@ func fakeService(t *testing.T) (*Service, *fakeBroker) {
 		Favorites: []remote.Favorite{{ID: "fvrt_00000000-0000-0000-0000-000000000001", World: worldID, Group: "world:worlds1"}},
 	}}
 	s.connect = func(context.Context) (broker, error) { return b, nil }
+	s.start = s.connect
 	count := 0
 	s.run = func(ctx context.Context, tool string, args []string, dest any) error {
 		if tool != "auth-session" || !reflect.DeepEqual(args, []string{"--apply", "--read-only"}) {
@@ -194,6 +225,14 @@ func fakeService(t *testing.T) (*Service, *fakeBroker) {
 		return nil
 	}
 	return s, b
+}
+
+func TestLoginOnly(t *testing.T) {
+	s, b := fakeService(t)
+	call(t, s, Request{Action: "login"})
+	if call(t, s, Request{Action: "session"}) != "authenticated" || b.writes != 0 || b.allowed || call(t, s, Request{Action: "library"}).(Library).HasBaseline {
+		t.Fatal("authentication must not import or request write access")
+	}
 }
 
 func TestOfficialReviewAndRecovery(t *testing.T) {
@@ -257,6 +296,9 @@ func TestOfficialReviewAndRecovery(t *testing.T) {
 				rejected(t, s, Request{Action: "move", IDs: []string{worldID}, Destination: "Local", Revision: v.Revision})
 				b.fail = false
 				review := call(t, s, Request{Action: "recovery"}).(RecoveryReview)
+				if review.Unconfirmed == nil || *review.Unconfirmed != (Change{worldID, "", "world:worlds2"}) || review.Original != "world:worlds1" {
+					t.Fatal("missing pending operation and original destination", review)
+				}
 				call(t, s, Request{Action: "rollback", Token: review.Token})
 				if refresh().Pending != nil || remote.Membership(b.state)[worldID] != "world:worlds1" {
 					t.Fatal("rollback failed")

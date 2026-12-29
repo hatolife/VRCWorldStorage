@@ -6,6 +6,7 @@ import (
 	"errors"
 	"github.com/hatolife/VRCWorldStorage/internal/buildinfo"
 	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
+	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"net"
 	"os"
 	"os/exec"
@@ -37,14 +38,21 @@ func dial(ctx context.Context)(net.Conn,error){
 
 // 起動中のサービスを優先する。通信版不一致や接続後の異常で別プロセスを起動しない。
 func ConnectOrStart(ctx context.Context)(*Client,error){
+	exe,err:=os.Executable()
+	if err!=nil{return nil,err}
+	return ConnectOrStartFrom(ctx,filepath.Dir(exe))
+}
+
+// ConnectOrStartFrom は GUI または CLI が決定した同梱ディレクトリだけを使用する。
+func ConnectOrStartFrom(ctx context.Context,bin string)(*Client,error){
 	short,cancel:=context.WithTimeout(ctx,2*time.Second)
 	c,err:=dial(short)
 	cancel()
 	if err==nil{return NewClient(ctx,c,buildinfo.String())}
 	if !errors.Is(err,windows.ERROR_FILE_NOT_FOUND)&&!os.IsNotExist(err){return nil,fmt.Errorf("既存の認証プロセスに接続できません: %w",err)}
-	exe,err:=os.Executable()
-	if err!=nil{return nil,err}
-	cmd:=exec.Command(filepath.Join(filepath.Dir(exe),"vrcws-auth.exe"),"serve")
+	exe:=filepath.Join(bin,"vrcws-auth.exe")
+	if !filepath.IsAbs(bin)||safepath.Check(exe)!=nil{return nil,fmt.Errorf("同梱の認証プロセスが見つかりません。")}
+	cmd:=exec.Command(exe,"serve")
 	cmd.SysProcAttr=&syscall.SysProcAttr{CreationFlags:0x00000010}
 	if err:=cmd.Start();err!=nil{return nil,fmt.Errorf("認証プロセスを起動できませんでした: %w",err)}
 	go cmd.Wait()

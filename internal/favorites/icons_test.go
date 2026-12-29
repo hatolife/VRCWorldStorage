@@ -23,3 +23,18 @@ func TestRepairIcons(t *testing.T){
 	if err!=nil||!strings.Contains(string(got),"Comment=keep")||strings.Contains(string(got),"old.ico"){t.Fatal(string(got),err)}
 	if r,err:=RepairIcons(root,false);err!=nil||len(r)!=0{t.Fatal(r,err)}
 }
+
+func TestRepairOnlySelectedWorld(t *testing.T) {
+	root := fixture(t)
+	dir := filepath.Join(root, "data", "cache", "icons")
+	if err := os.MkdirAll(dir, 0700); err != nil {t.Fatal(err)}
+	for _, id := range []string{a,b} {
+		if _, err := Add(root, "", id, id); err != nil {t.Fatal(err)}
+		if err := os.WriteFile(filepath.Join(dir,id+".ico"),[]byte("fixture"),0600);err!=nil{t.Fatal(err)}
+	}
+	if _, err := RepairWorldIcon(root, ""); err == nil {t.Fatal("accepted empty target")}
+	repaired, err := RepairWorldIcon(root, a)
+	if err!=nil || len(repaired)!=1 || !strings.Contains(repaired[0].Path, a){t.Fatal(repaired, err)}
+	remaining, err := RepairIcons(root, false)
+	if err!=nil || len(remaining)!=1 || !strings.Contains(remaining[0].Path, b){t.Fatal(remaining, err)}
+}

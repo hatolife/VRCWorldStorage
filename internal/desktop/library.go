@@ -153,7 +153,17 @@ func limitCheck(root string, s favorites.State) error {
 func (s *Service) library() (Library, error) {
 	root := s.root
 	v := Library{Build: buildinfo.String(), Root: root, Worlds: []World{}, Folders: []Folder{}, Points: []Point{}, Notices: []string{}, Changes: []Change{}}
+	// Both scans validate every path component. Overlap the independent reads
+	// without caching path checks across filesystem changes.
+	var state favorites.State
+	scanned := make(chan error, 1)
+	go func() {
+		var scanErr error
+		state, scanErr = favorites.Scan(root)
+		scanned <- scanErr
+	}()
 	records, err := archive.List(root)
+	scanErr := <-scanned
 	if err != nil {
 		return v, fmt.Errorf("保存済みのワールド情報を読み取れません。data/worlds を確認してください。%w", err)
 	}
@@ -178,9 +188,8 @@ func (s *Service) library() (Library, error) {
 	}
 	v.Preferences = book.Preferences
 	v.PersonalRevision = rev
-	state, err := favorites.Scan(root)
-	if err != nil {
-		v.Notices = append(v.Notices, "分類の読み込みに失敗しました。重複や移動したフォルダーを確認してください。"+err.Error())
+	if scanErr != nil {
+		v.Notices = append(v.Notices, "分類の読み込みに失敗しました。重複や移動したフォルダーを確認してください。"+scanErr.Error())
 		state = favorites.State{}
 	} else {
 		v.Revision = stateID(state)

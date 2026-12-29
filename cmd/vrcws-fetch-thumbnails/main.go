@@ -42,6 +42,12 @@ func run()(code int){
 	flags:=flag.NewFlagSet("fetch-thumbnails",flag.ContinueOnError)
 	apply:=flags.Bool("apply",false,"explicitly enable unauthenticated public image requests")
 	limit:=flags.Int("limit",20,"maximum requests in this run (1-400)")
+	var only string
+	flags.Func("world-id","restrict preview, requests and icon repair to one classified world",func(id string) error{
+		if only!=""||!favorites.ValidID(id){return fmt.Errorf("expected one VRChat world ID")}
+		only=id
+		return nil
+	})
 	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0||*limit<1||*limit>400{return 2}
 	l,err:=c.Logger("vrcws-fetch-thumbnails",os.Stderr)
 	if err!=nil{fmt.Fprintln(os.Stderr,"WARN:",err)}
@@ -50,7 +56,7 @@ func run()(code int){
 	defer func(){l.Log(diagnostic.Info,"exit=%d elapsed=%s",code,time.Since(start));if err:=l.Close();err!=nil{fmt.Fprintln(os.Stderr,err)}}()
 	ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt)
 	defer stop()
-	r,err:=fetch(ctx,c.Root,*apply,*limit,l)
+	r,err:=fetch(ctx,c.Root,*apply,*limit,only,l)
 	if err!=nil{r.Stopped=err.Error();l.Log(diagnostic.Error,"%v",err)}
 	if e:=json.NewEncoder(os.Stdout).Encode(r);e!=nil{return 1}
 	if err!=nil{return 1}
@@ -58,7 +64,7 @@ func run()(code int){
 }
 
 // 既存分類の正本だけを対象とする。プレビューでは外部通信も画像更新も行わない。
-func fetch(ctx context.Context,root string,apply bool,limit int,l *diagnostic.Logger)(r result,retErr error){
+func fetch(ctx context.Context,root string,apply bool,limit int,only string,l *diagnostic.Logger)(r result,retErr error){
 	if err:=checkPrepared(root);err!=nil{return r,err}
 	if apply{
 		dir:=filepath.Join(root,"data")
@@ -71,6 +77,17 @@ func fetch(ctx context.Context,root string,apply bool,limit int,l *diagnostic.Lo
 	}
 	state,err:=favorites.Scan(root)
 	if err!=nil{return r,err}
+	if only!=""{
+		found:=false
+		for _,entry:=range state.Entries{
+			if entry.ID==only{
+				state.Entries=[]favorites.Entry{entry}
+				found=true
+				break
+			}
+		}
+		if !found{return r,fmt.Errorf("selected world not classified")}
+	}
 	worlds,err:=archive.List(root)
 	if err!=nil{return r,err}
 	byID:=map[string]archive.World{}
@@ -99,7 +116,9 @@ func fetch(ctx context.Context,root string,apply bool,limit int,l *diagnostic.Lo
 	if !apply{return r,nil}
 	// 中断時も取得済みの画像から作成した ICO を既存ショートカットに反映する。
 	defer func(){
-		changes,err:=favorites.RepairIcons(root,true)
+		var changes []favorites.IconRepair
+		var err error
+		if only==""{changes,err=favorites.RepairIcons(root,true)}else{changes,err=favorites.RepairWorldIcon(root,only)}
 		r.RepairedIcons=len(changes)
 		if err!=nil&&retErr==nil{retErr=err}
 	}()

@@ -70,6 +70,7 @@ type Service struct {
 	Progress func(string)
 	run      toolRunner
 	connect  connector
+	start    connector
 	offline  bool
 }
 
@@ -79,6 +80,7 @@ func New(c app.Context, bin string, l *diagnostic.Logger, offline bool) (*Servic
 	}
 	s := &Service{root: c.Root, bin: bin, logger: l, offline: offline, connect: connectBroker}
 	s.run = s.invoke
+	s.start = s.startBroker
 	return s, nil
 }
 func (s *Service) progress(msg string) {
@@ -201,7 +203,7 @@ func (s *Service) execute(ctx context.Context, q Request) (any, error) {
 		return true, nil
 	case "open":
 		return true, s.open(q)
-	case "import", "thumbnails", "official", "sync", "recovery", "resume", "rollback", "session", "logout":
+	case "import", "thumbnails", "official", "sync", "recovery", "resume", "rollback", "session", "login", "logout":
 		return s.operations(ctx, q)
 	default:
 		return nil, fmt.Errorf("未対応の操作です。")

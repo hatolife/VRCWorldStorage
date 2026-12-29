@@ -16,6 +16,16 @@ type IconRepair struct{
 
 // RepairIcons は URL・ファイル名・未知項目を変更せず IconFile/IconIndex だけを修復する。
 func RepairIcons(root string,apply bool)([]IconRepair,error){
+	return repairIcons(root,apply,"")
+}
+
+// RepairWorldIcon は選んだ1件だけのショートカットを更新する。
+func RepairWorldIcon(root,id string)([]IconRepair,error){
+	if !ValidID(id){return nil,fmt.Errorf("invalid world ID")}
+	return repairIcons(root,true,id)
+}
+
+func repairIcons(root string,apply bool,only string)([]IconRepair,error){
 	unlock,err:=lockEdit(root)
 	if err!=nil{return nil,err}
 	defer unlock()
@@ -25,6 +35,7 @@ func RepairIcons(root string,apply bool)([]IconRepair,error){
 	changes:=[]pending{}
 	results:=[]IconRepair{}
 	for _,e:=range s.Entries{
+		if only!=""&&e.ID!=only{continue}
 		icon:=filepath.Join(root,"data","cache","icons",e.ID+".ico")
 		if err:=safepath.Check(icon);os.IsNotExist(err){continue}else if err!=nil{return nil,err}
 		info,err:=os.Lstat(icon)
