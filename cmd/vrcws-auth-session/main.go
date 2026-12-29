@@ -17,6 +17,7 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/archive"
 	"github.com/hatolife/VRCWorldStorage/internal/layout"
 	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
+	"github.com/hatolife/VRCWorldStorage/internal/syncplan"
 	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
 	"github.com/hatolife/VRCWorldStorage/internal/vrchatapi"
 )
@@ -53,8 +54,9 @@ func run()(code int){
 	apply:=flags.Bool("apply",false,"本人アカウントの実験的認証")
 	readOnly:=flags.Bool("read-only",false,"実同期を無効にする")
 	window:=flags.Bool("window",false,"専用のログイン画面を使用する")
+	compare:=flags.Bool("compare-only",false,"差分を取得し、反映計画を作成しない")
 	verifyPlan:=flags.String("verify-plan","","保存済み同期計画を通信なしで検証する")
-	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0||(*verifyPlan!=""&&(*apply||*readOnly))||(*window&&(!*apply||!*readOnly)){return 2}
+	if err:=flags.Parse(args);err!=nil||flags.NArg()!=0||(*verifyPlan!=""&&(*apply||*readOnly))||((*window||*compare)&&(!*apply||!*readOnly)){return 2}
 	l,err:=c.Logger("vrcws-auth-session",os.Stderr)
 	if err!=nil{fmt.Fprintln(os.Stderr,"WARN:",err)}
 	if l==nil{return 1}
@@ -71,7 +73,7 @@ func run()(code int){
 	ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt)
 	defer stop()
 	r:=result{Mode:"offline",State:vrchatapi.AuthUnknown}
-	if *apply{r,err=interactive(ctx,c.Root,l,*readOnly,*window)}
+	if *apply{r,err=interactive(ctx,c.Root,l,*readOnly,*window,*compare)}
 	if err!=nil{r.Stopped=err.Error();l.Log(diagnostic.Error,"%v",err)}
 	if err:=json.NewEncoder(os.Stdout).Encode(r);err!=nil{return 1}
 	if r.Stopped!=""{return 1}
@@ -79,7 +81,7 @@ func run()(code int){
 }
 
 // 実認証は本人の端末の対話操作だけで開始する。秘密はログ・引数・ファイルへ出さない。
-func interactive(ctx context.Context,root string,l *diagnostic.Logger,readOnly,window bool)(r result,retErr error){
+func interactive(ctx context.Context,root string,l *diagnostic.Logger,readOnly,window,compare bool)(r result,retErr error){
 	r.Mode="broker"
 	r.State=vrchatapi.AuthUnknown
 	in:=bufio.NewReader(os.Stdin)
@@ -115,6 +117,10 @@ func interactive(ctx context.Context,root string,l *diagnostic.Logger,readOnly,w
 	l.Log(diagnostic.Info,"認証成功。お気に入りグループと所属を取得します。")
 	snap,err:=s.CaptureFavorites(ctx)
 	if err!=nil{return r,err}
+	// Do not import another account's data into this library.
+	if base,e:=syncplan.LoadBaseline(officialsync.BaselinePath(root));e==nil{
+		if base.Account!=snap.State.Account{return r,fmt.Errorf("保存済みの同期基準とアカウントが異なります。")}
+	}else if !os.IsNotExist(e){return r,fmt.Errorf("同期基準を確認できません。")}
 	r.Groups=len(snap.State.Groups)
 	r.Favorites=len(snap.State.Favorites)
 	r.WorldDetails=len(snap.Worlds)
@@ -127,6 +133,11 @@ func interactive(ctx context.Context,root string,l *diagnostic.Logger,readOnly,w
 	r.Archive,err=archive.Import(ctx,root,r.Snapshot,func(v string){l.Log(diagnostic.Trace,"%s",v)})
 	if err!=nil{return r,err}
 	l.Log(diagnostic.Info,"公式原本・ワールド正本を保存しました。グループ=%d お気に入り=%d 詳細=%d 取得不可=%d",r.Groups,r.Favorites,r.WorldDetails,r.Unavailable)
+	if compare{
+		r.Sync,err=officialsync.Compare(ctx,root,r.Snapshot)
+		if err==nil{l.Log(diagnostic.Info,"所属の比較完了 差分=%d 反映計画なし",len(r.Sync.Comparison))}
+		return r,err
+	}
 	r.Sync,err=officialsync.Prepare(ctx,root,r.Snapshot,func(ctx context.Context,id string)(bool,error){_,ok,err:=s.ReadWorld(ctx,id);return ok,err})
 	if err!=nil{return r,err}
 	l.Log(diagnostic.Info,"同期計画を保存しました。初期化=%t 操作数=%d 警告=%t パス=%q",r.Sync.Initialized,r.Sync.Operations,r.Sync.Warning,r.Sync.PlanPath)

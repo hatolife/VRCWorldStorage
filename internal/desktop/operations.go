@@ -178,10 +178,17 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 			}
 			return ImageSummary{Result: r, Cancelled: errors.Is(err, context.Canceled)}, nil
 		case "official":
+			if q.Source != "" && q.Source != "apply" {
+				return nil, fmt.Errorf("読み取りの目的を確認してください。")
+			}
 			var r officialResult
 			// This process is never allowed to apply changes. Confirmation of a fresh
 			// review happens separately, and does not rely on control of the child stdin.
-			err := s.run(ctx, "auth-session", []string{"--apply", "--read-only", "--window"}, &r)
+			args := []string{"--apply", "--read-only", "--window"}
+			if q.Source == "" {
+				args = append(args, "--compare-only")
+			}
+			err := s.run(ctx, "auth-session", args, &r)
 			if r.Cancelled {
 				return nil, fmt.Errorf("認証が中止されました。")
 			}
@@ -190,6 +197,9 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 					return nil, fmt.Errorf("公式の読み取りまたは比較を中止しました。%s", r.Stopped)
 				}
 				return nil, fmt.Errorf("VRChat の読み取りに失敗しました。常駐認証とログを確認してください。")
+			}
+			if q.Source == "" {
+				return SyncReview{Changes: r.Sync.Comparison, Count: len(r.Sync.Comparison), Favorites: r.Favorites, Groups: r.Groups, Unavailable: r.Unavailable, Reused: r.SessionReused}, nil
 			}
 			return s.review(r)
 		}
@@ -216,7 +226,7 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 			if op.Kind == "add" {
 				next = op.Group
 			}
-			review.Unconfirmed = &Change{op.World, remote.Membership(j.Expected)[op.World], next}
+			review.Unconfirmed = &Change{ID: op.World, From: remote.Membership(j.Expected)[op.World], To: next}
 			review.Original = original[op.World]
 		}
 		return review, nil

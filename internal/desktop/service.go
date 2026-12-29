@@ -244,7 +244,7 @@ func (s *Service) unchanged(rev string) (favorites.State, error) {
 func (s *Service) checkPending() error {
 	j, err := officialsync.Pending(s.root)
 	if err != nil || j != nil {
-		return fmt.Errorf("未完了の同期があります。先に「同期」で処理状況を確認してください。")
+		return fmt.Errorf("反映が途中です。「VRChat に反映」で処理状況を確認してください。")
 	}
 	return nil
 }
@@ -297,7 +297,7 @@ func (s *Service) preview(ctx context.Context, q Request) (Preview, error) {
 		if strings.HasPrefix(from, "VRChat/") || strings.HasPrefix(to, "VRChat/") {
 			v.Official = true
 		}
-		v.Changes = append(v.Changes, Change{c.ID, from, to})
+		v.Changes = append(v.Changes, Change{ID: c.ID, From: from, To: to})
 	}
 	old := map[string]bool{}
 	for _, f := range current.Directories {

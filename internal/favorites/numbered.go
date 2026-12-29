@@ -82,6 +82,21 @@ func numberedPath(slot int, g remote.Group, display string) string {
 	return fmt.Sprintf("VRChat/%02d_%s", slot, label)
 }
 
+// GroupLabels describes the official slots even when Explorer has swapped
+// their captions. Review screens must name the actual destination.
+func GroupLabels(root string) (map[string]string, error) {
+	list, err := groups(root)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]string, len(list))
+	for _, g := range list {
+		_, name, _ := strings.Cut(path.Base(g.Path), "_")
+		out[g.RemoteType+":"+g.RemoteGroup] = name
+	}
+	return out, nil
+}
+
 func slotOf(p string) int {
 	n, caption, found := strings.Cut(strings.TrimPrefix(p, "VRChat/"), "_")
 	i, err := strconv.Atoi(n)

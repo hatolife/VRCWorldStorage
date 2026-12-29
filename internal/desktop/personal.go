@@ -36,7 +36,7 @@ const maxBook = 16 << 20
 
 func (p Preferences) valid() bool {
 	return (p.View == "grid" || p.View == "list") && (p.Theme == "dark" || p.Theme == "light" || p.Theme == "system") &&
-		(p.Sort == "name" || p.Sort == "author" || p.Sort == "recent" || p.Sort == "updated" || p.Sort == "pinned" || p.Sort == "oldest")
+		(p.Sort == "name" || p.Sort == "author" || p.Sort == "recent" || p.Sort == "updated" || p.Sort == "pinned" || p.Sort == "oldest" || p.Sort == "tag" || p.Sort == "folder")
 }
 func (a Annotation) valid() bool {
 	if utf8.RuneCountInString(a.Memo) > 8000 || len(a.Tags) > 20 || strings.ContainsRune(a.Memo, 0) {

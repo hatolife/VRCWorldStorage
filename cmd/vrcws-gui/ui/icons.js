@@ -1,6 +1,11 @@
 'use strict'
 // UI symbols drawn on a 24-unit grid.
 const paths = {
+  account:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 7 0 0 1 16 0',
+  backup:'M3 4h18v5H3zM5 9v11h14V9M10 13h4',
+  more:'M4 12h.1m7.9 0h.1m7.9 0h.1M5 12a1 1 0 1 1-2 0 1 1 0 0 1 2 0m8 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0m8 0a1 1 0 1 1-2 0 1 1 0 0 1 2 0',
+  compare:'M4 3h6v18H4zM14 3h6v18h-6zM4 9h6M14 14h6',
+  upload:'M12 16V3M7 8l5-5 5 5M4 14v6h16v-6',
   all:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   globe:'M22 12A10 10 0 1 1 2 12a10 10 0 1 1 20 0ZM2 12h20M12 2c6 5 6 15 0 20-6-5-6-15 0-20Z',
   folder:'M3 6a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18',

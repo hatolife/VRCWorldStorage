@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 import subprocess
 import tempfile
+import zipfile
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright, expect
@@ -36,6 +37,32 @@ def fixture(appdata):
     db.commit()
     db.close()
     return file
+
+
+def install_groups(root, worlds):
+    """Real local files for menu, Explorer swap and ZIP restore, no live service."""
+    slots=[]
+    groups=[]
+    members=[]
+    remote=root/"favorites"/"VRChat"
+    for i in (4,2,1,3):
+        for kind, prefix in (("vrcPlusWorld","vrcPlusWorlds"),("world","worlds")):
+            index=i+(4 if kind=="vrcPlusWorld" else 0)
+            label=("VRC+ " if kind=="vrcPlusWorld" else "グループ ")+str(i)
+            path=f"VRChat/{index:02}_{label}"
+            (root/"favorites"/path).mkdir()
+            slots.append({"path":path,"remoteType":kind,"remoteGroup":prefix+str(i)})
+            groups.append({"type":kind,"name":prefix+str(i),"capacity":100})
+    for i,wid in enumerate(worlds):
+        shortcut=next(p for p in (root/"favorites"/"Local").rglob("*.url") if wid.encode() in p.read_bytes())
+        shortcut.rename(remote/"01_グループ 1"/shortcut.name)
+        members.append({"id":f"fvrt_00000000-0000-0000-0000-{i+1:012}","world":wid,"group":"world:worlds1"})
+    baseline={"SchemaVersion":1,"Remote":{"account":"usr_00000000-0000-0000-0000-000000000001",
+              "complete":True,"favorites":members,"groups":groups}}
+    (root/"data"/"groups.json").write_text(json.dumps({"schemaVersion":1,"groups":slots}),encoding="utf8")
+    (root/"data"/"sync").mkdir(exist_ok=True)
+    (root/"data"/"sync"/"verified-baseline.json").write_text(json.dumps(baseline),encoding="utf8")
+    return remote
 
 
 def test(page, proc, root, screenshots):
@@ -88,24 +115,24 @@ def test(page, proc, root, screenshots):
                 result={"changes":[move],"token":"fake-journal","unknown":True,"done":0,"count":2,
                         "unconfirmed":dict(move,to=""),"original":move["from"],"rollback":[]}
             elif action=="session":
-                result="authenticated" if any(x["action"]=="login" for x in simulated) else "disconnected"
+                result={"window":True,"state":"authenticated" if any(x["action"]=="login" for x in simulated) else "disconnected"}
             else:
                 result=True
             return {"seq":q["seq"],"result":result}
         proc.stdin.write(msg+"\n")
         proc.stdin.flush()
         response=json.loads(proc.stdout.readline())
+        if action=="library" and "result" in response:
+            for world in response["result"]["worlds"]:
+                if world["name"] in NAMES[:2]:
+                    world["worldTags"]=["星空","夜景"]
+                elif world["name"] in NAMES[2:5]:
+                    world["worldTags"]=["宇宙","探索"]
+                elif world["name"] in NAMES[5:8]:
+                    world["worldTags"]=["チル"]
         if action=="library" and pending:
             response["result"]["pending"]={"done":0,"count":2,"unknown":True,"changes":[move]}
-        if action=="library" and with_groups:
-            data=response["result"]
-            for i in (4,2,1,3):
-                for kind, prefix in (("vrcPlusWorld","vrcPlusWorlds"),("world","worlds")):
-                    data["folders"].append({"path":f"VRChat/{prefix}{i}","group":f"{kind}:{prefix}{i}","capacity":100})
-            for world in data["worlds"]:
-                if world["name"] in NAMES[:2]:
-                    world["folder"]="VRChat/worlds1"
-            data["hasBaseline"]=True
+
         return response
 
     page.route("**/*", serve)
@@ -171,6 +198,34 @@ def test(page, proc, root, screenshots):
         expect(cards).to_have_count(len(NAMES))
         expect(page.locator(".card-body strong").first).to_have_text(NAMES[0])
         shot("library")
+        expect(page.locator('.top-actions button')).to_have_text(["再読み込み","フォルダーを開く","取り込み","差分を確認","VRChat に反映"])
+        expect(page.locator('#tree .depth0 button[data-action=navigate] span')).to_have_text(["VRChat","ローカル"])
+        expect(page.locator('.library-nav button span')).to_have_text(["すべてのワールド","ピン留め","未分類"])
+        page.locator("#search").fill("星空")
+        expect(cards).to_have_count(2)
+        page.locator("#search").fill("")
+        click("classify")
+        heading("条件で分類")
+        page.locator('#suggestions button[data-value="夜景"]').click()
+        expect(page.locator("#matchPreview")).to_contain_text("2 件")
+        shot("classify")
+        page.locator("#showMatches").click()
+        expect(cards).to_have_count(2)
+        expect(page.locator("#batch")).to_contain_text("2 件を選択")
+        click("clearMatches")
+        expect(cards).to_have_count(len(NAMES))
+        click("classify")
+        page.locator('[data-mode=author]').click()
+        page.locator("#matchWord").fill("minato")
+        expect(page.locator(".matches>div")).to_have_count(4)
+        submit("移動先を選ぶ")
+        heading("4 件の移動")
+        click("closeDialog")
+        click("classify")
+        page.locator('[data-mode=text]').click()
+        page.locator("#matchWord").fill("夜行  列車")
+        expect(page.locator(".matches>div")).to_have_count(1)
+        click("closeDialog")
         page.locator("#search").fill("Ａｏｉ  列車")
         expect(cards).to_have_count(1)
         expect(page.locator("#status")).to_contain_text("画像 0 / 1")
@@ -206,7 +261,7 @@ def test(page, proc, root, screenshots):
         page.locator("input[name=tags]").fill("写真、朝焼け")
         submit("保存")
         closed()
-        expect(page.locator('#detail .chips button')).to_have_count(2)
+        expect(page.locator('#detail [data-action=tag]')).to_have_count(2)
         shot("detail")
         click("editNote")
         page.locator("textarea").fill("秋にまた訪れたい。\n<script>bad()</script>")
@@ -254,7 +309,7 @@ def test(page, proc, root, screenshots):
         closed()
         expect(cards).to_have_count(1)
         click("history")
-        heading("バックアップ")
+        heading("履歴・復元")
         page.locator('button[data-key=previous]').click()
         submit("復元する")
         closed()
@@ -291,21 +346,28 @@ def test(page, proc, root, screenshots):
         closed()
         expect(page.locator("#toast")).to_contain_text("3 件")
         click("sync")
-        heading("同期")
+        heading("VRChat に反映")
         submit("公式から取得")
         heading("読み取る")
         expect(page.locator("input[name=download]")).not_to_be_checked()
         click("closeDialog")
         assert not simulated
+        click("import")
+        page.locator('#modal button[data-source=vrchat]').click()
+        submit("読み取りを開始")
+        heading("最新の VRChat との差分")
+        expect(page.locator('#modal button[type=submit]')).to_have_count(0)
+        assert simulated[-1]["source"]==""
+        click("closeDialog")
         click("sync")
-        click("session")
-        heading("認証の管理")
-        submit("認証を開始")
-        expect(page.locator("#modal")).to_contain_text("認証済み")
+        click("session","#modal")
+        heading("ログイン管理")
+        submit("ログイン")
+        expect(page.locator("#modal")).to_contain_text("ログイン済み")
         click("logout")
         heading("常駐認証の終了")
         click("closeDialog")
-        assert [x["action"] for x in simulated]==["session","login","session"]
+        assert [x["action"] for x in simulated]==["official","session","login","session"]
         click("sync")
         submit("公式から取得")
         submit("読み取りを開始")
@@ -316,16 +378,17 @@ def test(page, proc, root, screenshots):
         click("closeDialog")
         closed()
         assert [x["action"] for x in simulated][-1]=="official"
+        assert simulated[-1]["source"]=="apply"
         assert not any(x["action"]=="sync" for x in simulated)
         pending=True
         page.reload()
         click("sync",".alert")
-        heading("未完了の同期を確認")
+        heading("途中の反映を確認")
         expect(page.locator("#modal")).to_contain_text("結果が未確定")
         expect(page.locator("#modal")).to_contain_text("元の状態は「VRChat / グループ 1」")
         page.locator("select[name=mode]").select_option("rollback")
         submit("実行")
-        heading("未完了の同期を確認")
+        heading("途中の反映を確認")
         click("closeDialog")
         assert simulated[-1]["action"]=="recovery"
         pending=False
@@ -354,14 +417,102 @@ def test(page, proc, root, screenshots):
             })"""), f"layout overflowing at {w}"
             click("closeDetail")
         with_groups=True
+        remote=install_groups(root,ids[:2])
         page.set_viewport_size({"width":1390,"height":850})
         page.reload()
         expected=[f"{label} {i}" for label in ("グループ","VRC+") for i in range(1,5)]
         expect(page.locator('button[data-action=navigate][data-path^="VRChat/"] span')).to_have_text(expected)
         page.locator('button[data-action=collapse][data-path=Local]').click()
-        page.locator('button[data-path="VRChat/worlds1"]').click()
+        page.locator('button[data-path="VRChat/01_グループ 1"]').click()
         expect(cards).to_have_count(2)
         shot("groups")
+        vr=page.locator('button[data-action=navigate][data-path=VRChat]')
+        vr.click(button="right")
+        folder_menu=page.locator('#folderMenu')
+        expect(folder_menu).to_be_visible()
+        assert 200<=folder_menu.bounding_box()["width"]<=260
+        shot("menu")
+        page.keyboard.press("Escape")
+        expect(folder_menu).not_to_be_visible()
+        vr.focus()
+        page.keyboard.press("Shift+F10")
+        expect(folder_menu).to_be_visible()
+        page.keyboard.press("Escape")
+        click("folderMenu")
+        expect(folder_menu).to_be_visible()
+        generations=root/"data"/"recovery"/"favorites"/"generations.json"
+        checkpoint=generations.read_bytes()
+        old_calls=len(simulated)
+        click("backup","#folderMenu")
+        closed()
+        expect(page.locator("#toast")).to_contain_text("2 件を ZIP")
+        assert checkpoint==generations.read_bytes() and len(simulated)==old_calls
+        zips=root/"data"/"backups"
+        archive=next(zips.glob("VRChat-*.zip"))
+        with zipfile.ZipFile(archive) as z:
+            assert z.testzip() is None
+            assert len([p for p in z.namelist() if p.endswith(".url")])==2
+            assert "data/sync/verified-baseline.json" in z.namelist()
+        (remote/"01_グループ 1").rename(remote/"02_グループ 1")
+        (remote/"02_グループ 2").rename(remote/"01_グループ 2")
+        click("compare")
+        heading("差分を確認")
+        expect(page.locator(".change")).to_have_count(2)
+        expect(page.locator(".change").first).to_contain_text("グループ 2")
+        assert len(simulated)==old_calls and checkpoint==generations.read_bytes()
+        shot("compare")
+        click("closeDialog")
+        click("history")
+        heading("履歴・復元")
+        shot("history")
+        click("restore",".archives")
+        heading("分類を復元")
+        expect(page.locator(".change")).to_have_count(2)
+        submit("復元する")
+        closed()
+        assert len(list((remote/"01_グループ 2").glob("*.url")))==2
+        assert len(list((remote/"02_グループ 1").glob("*.url")))==0
+        (remote/"01_グループ 2").rename(remote/"01_グループ 1")
+        (remote/"02_グループ 1").rename(remote/"02_グループ 2")
+        click("refresh")
+        expect(page.locator("#toast")).to_contain_text("再読み込みしました")
+        click("compare")
+        expect(page.locator("#modal")).to_contain_text("保存済みの所属と一致")
+        click("closeDialog")
+        click("backup",".sidebar-footer")
+        expect(page.locator("#toast")).to_contain_text("23 件を ZIP")
+        assert len(list(zips.glob("Library-*.zip")))==1 and len(simulated)==old_calls
+        page.locator('button[data-path=all]').click()
+        order=page.locator("#sort")
+        order.select_option("tag")
+        page.wait_for_function("""names=>[...document.querySelectorAll('.card-body strong')].slice(0,8).every(el=>names.includes(el.textContent))""",arg=NAMES[:8])
+        assert set(page.locator(".card-body strong").all_text_contents()[:8])==set(NAMES[:8])
+        order.select_option("folder")
+        page.wait_for_function("""names=>[...document.querySelectorAll('.card-body strong')].slice(0,2).every(el=>names.includes(el.textContent))""",arg=NAMES[:2])
+        assert set(page.locator(".card-body strong").all_text_contents()[:2])==set(NAMES[:2])
+        order.select_option("recent")
+        expect(page.locator(".card-body strong").first).to_have_text(NAMES[0])
+        click("classify")
+        page.locator('#suggestions button[data-value="宇宙"]').click()
+        expect(page.locator("#matchPreview")).to_contain_text("3 件")
+        submit("移動先を選ぶ")
+        heading("3 件の移動")
+        page.locator('input[name=folder]').fill("宇宙の旅")
+        submit("内容を確認")
+        expect(page.locator(".change")).to_have_count(3)
+        submit("移動する")
+        closed()
+        classified=root/"favorites"/"Local"/"宇宙の旅"
+        assert len(list(classified.glob("*.url")))==3
+        click("history")
+        page.locator('.archives button[data-key^="Library-"]').click()
+        heading("分類を復元")
+        expect(page.locator(".change")).to_have_count(3)
+        submit("復元する")
+        closed()
+        assert not list(classified.glob("*.url")) and len(simulated)==old_calls
+        page.locator('button[data-path="VRChat/01_グループ 1"]').click()
+        expect(cards).to_have_count(2)
         click("world")
         click("move","#detail")
         destinations=page.locator('select[name=destination] option[value^="VRChat/"]')
@@ -406,7 +557,7 @@ def test(page, proc, root, screenshots):
         assert not any(x["action"]=="sync" for x in simulated)
         assert not errors, errors
         assert not requests, requests
-        print("Desktop fixture passed: import, search, edit, move, restore, settings, layout, group order, scoped image retrieval, progress, cancellation and offline boundary.")
+        print("Desktop fixture passed: import, search, edit, move, restore, settings, layout, field filters, numbered group order, context menu, ZIP backup and restore, separate comparison and apply, scoped image retrieval, progress, cancellation and offline boundary.")
     except Exception:
         shot("failed")
         print("UI errors",errors)

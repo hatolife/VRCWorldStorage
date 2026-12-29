@@ -24,12 +24,29 @@ type Result struct{
 	PlanPath string
 	Operations int
 	Warning bool
+	Comparison []MembershipChange `json:",omitempty"`
+}
+
+type MembershipChange struct{
+	ID string `json:"id"`
+	From string `json:"from"`
+	To string `json:"to"`
 }
 
 func BaselinePath(root string)string{return filepath.Join(root,"data","sync","verified-baseline.json")}
 
 // 確認済みの公式原本と現在の分類から計画を作成する。公式側への変更は行わない。
 func Prepare(ctx context.Context,root,snapshot string,checkWorld func(context.Context,string)(bool,error))(Result,error){
+	return inspect(ctx,root,snapshot,checkWorld,false)
+}
+
+// Compare reads the latest complete snapshot even if a remote edit would
+// block a write. It does not probe affected worlds or create a write plan.
+func Compare(ctx context.Context,root,snapshot string)(Result,error){
+	return inspect(ctx,root,snapshot,nil,true)
+}
+
+func inspect(ctx context.Context,root,snapshot string,checkWorld func(context.Context,string)(bool,error),compare bool)(Result,error){
 	var r Result
 	m,p,err:=raw.Load(snapshot)
 	if err!=nil{return r,err}
@@ -50,10 +67,26 @@ func Prepare(ctx context.Context,root,snapshot string,checkWorld func(context.Co
 		base=snap.State
 		r.Initialized=true
 	}else if err!=nil{return r,err}
+	if base.Account!=snap.State.Account{return r,fmt.Errorf("保存済みの同期基準とアカウントが異なります。")}
+	if err:=ctx.Err();err!=nil{return r,err}
+	if compare&&!r.Initialized&&len(snap.GroupNames)>0{
+		if err:=favorites.RefreshGroupNames(root,snap.State,snap.GroupNames);err!=nil{return r,err}
+	}
 	local,err:=favorites.Scan(root)
 	if err!=nil{return r,err}
 	desired,err:=syncplan.Desired(local,snap.State)
 	if err!=nil{return r,err}
+	if compare{
+		before:=remote.Membership(snap.State)
+		r.Comparison=[]MembershipChange{}
+		for _,id:=range syncplan.Affected(snap.State,desired){
+			r.Comparison=append(r.Comparison,MembershipChange{id,before[id],desired[id]})
+		}
+		return r,nil
+	}
+	if !reflect.DeepEqual(remote.Normalize(base),remote.Normalize(snap.State))&&!reflect.DeepEqual(remote.Membership(snap.State),desired){
+		return r,fmt.Errorf("前回の確認後に VRChat 側が変更されたため反映を中止しました。「差分を確認」から最新の所属を確認してください。")
+	}
 	available:=map[string]bool{}
 	for _,id:=range syncplan.Affected(snap.State,desired){
 		if err:=ctx.Err();err!=nil{return r,err}

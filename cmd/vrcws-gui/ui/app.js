@@ -17,7 +17,7 @@ const hint = (txt,kind='info') => `<div class="hint ${kind}">${icon(kind)}<span>
 const empty = (key,title,body,actions='') => `<div class="empty"><span class="empty-icon">${icon(key,30)}</span><h2>${esc(title)}</h2><p>${esc(body)}</p>${actions}</div>`
 const urlFor = id => 'https://vrchat.com/home/world/'+id
 const sourceNames = {vrcx:'VRCX',vrcx0:'VRCX-0',vrchat:'VRChat'}
-const sorts = {recent:'追加が新しい順',oldest:'追加が古い順',name:'名前順',author:'作者名順',updated:'更新日順',pinned:'ピン留め優先'}
+const sorts = {recent:'追加が新しい順',oldest:'追加が古い順',name:'名前順',author:'作者名順',updated:'更新日順',pinned:'ピン留め優先',folder:'フォルダー順',tag:'タグ順'}
 const filterNames = {all:'すべて',public:'公開',private:'非公開',unknown:'公開状況不明',image:'画像あり',missing:'画像なし',memo:'メモあり'}
 const states = {public:'公開',private:'非公開',hidden:'限定公開'}
 const generations = {current:'最新の保存状態',previous:'ひとつ前の状態',daily:'前日以前の状態'}
@@ -28,7 +28,9 @@ const shell = $('#shell')
 const reqs = new Map()
 let counter=0, busy=false, toastTimer, db, dirty=false
 let downloading=null
-let area='all', term='', filter='all', tag='', selected='', picked=new Set(), many=false, visible=[], collapsed=new Set(), byID=new Map(), byPath=new Map(), folderCounts=new Map()
+let refinement=null, menuOrigin=null
+const menu=$('#folderMenu')
+let area='all', term='', filter='all', tag='', selected='', picked=new Set(), many=false, visible=[], collapsed=new Set(['Local/Imported/vrcx','Local/Imported/vrcx0']), byID=new Map(), byPath=new Map(), folderCounts=new Map()
 let onSubmit=null, afterClose=null, lastFocus=null, loaded=0
 const post = message => window.chrome.webview.postMessage(message)
 function rpc(action,fields={}) {
@@ -131,17 +133,24 @@ function compareFolders(a,b){
   // Use the group's type before comparing display names. The Japanese
   // collator by itself puts the Latin VRC+ prefix ahead of グループ.
   if(a.group&&b.group){
+    if(/^VRChat\/\d+_/.test(a.path)&&/^VRChat\/\d+_/.test(b.path))return collator.compare(a.path,b.path)
     const order=Number(a.group.startsWith('vrcPlusWorld:'))-Number(b.group.startsWith('vrcPlusWorld:'))
     if(order)return order
     return collator.compare(folderName(a.path),folderName(b.path))
   }
-  if(a.group||b.group)return a.group?1:-1
+  if(a.group||b.group)return a.group?-1:1
   return collator.compare(trail(a.path),trail(b.path))
 }
 function folderName(p){
   if(!p)return '未分類'
   if(areas[p])return areas[p]
-  const key=byPath.get(p)?.group||p
+  const f=byPath.get(p)
+  if(f?.group&&/^VRChat\/\d+_/.test(p))return p.replace(/^VRChat\/\d+_/,'')
+  if(p.includes(':')){
+    const group=db.folders.find(item=>item.group===p)
+    if(group?.officialName)return group.officialName
+  }
+  const key=f?.group||p
   const match=key.match(/^(world|vrcPlusWorld):(?:worlds|vrcPlusWorlds)(\d+)$/)
   if(match)return (match[1]==='world'?'グループ ':'VRC+ ')+match[2]
   if(key.includes(':'))return key.split(':').at(-1)
@@ -164,8 +173,10 @@ lightMode.addEventListener('change',()=>{if(db)setTheme()})
 async function reload({preserve=true}={}){
   const scroll=preserve?($('#scroll')?.scrollTop||0):0
   const sideScroll=preserve?($('#tree')?.scrollTop||0):0
+  hideFolderMenu()
   const next=await rpc('library')
   db=next
+  refinement=null
   setTheme()
   byID=new Map(db.worlds.map(w=>[w.id,w]))
   byPath=new Map(db.folders.map(f=>[f.path,f]))
@@ -173,10 +184,11 @@ async function reload({preserve=true}={}){
   const count=k=>folderCounts.set(k,(folderCounts.get(k)||0)+1)
   for(const w of db.worlds){
     w.tags=w.tags||[]
+    w.worldTags=w.worldTags||[]
     if(w.pinned)count('pinned')
     if(!w.folder)count('unassigned')
     else w.folder.split('/').forEach((_,i,p)=>count(p.slice(0,i+1).join('/')))
-    w.search=fold([w.name,w.author,w.description,w.id,w.memo,...w.tags,trail(w.folder)].join('\n'))
+    w.search=fold([w.name,w.author,w.description,w.id,w.memo,...w.tags,...w.worldTags,trail(w.folder)].join('\n'))
   }
   if(!areas[area]&&!byPath.has(area))area='all'
   if(!byID.has(selected))selected=''
@@ -193,9 +205,12 @@ function sidebar(){
     const n=folderCounts.get(key)||0
     const active=!tag&&area===key
     const f=byPath.get(key)
-    return `<div class="nav-row depth${Math.min(level,4)} ${active?'active':''}" ${f?'data-drop="'+esc(key)+'"':''}>
+    const remote=key==='VRChat'||!!f?.group
+    const caption=f?.group?key+' → '+trail(f.group):trail(key)
+    const remoteAttrs=remote?'data-remote="'+esc(key)+'"':''
+    return `<div ${remoteAttrs} class="nav-row depth${Math.min(level,4)} ${active?'active':''}" ${f?'data-drop="'+esc(key)+'"':''}>
      ${expand?mini('collapse',collapsed.has(key)?'展開':'折りたたむ',collapsed.has(key)?'next':'down',`data-path="${esc(key)}" aria-expanded="${!collapsed.has(key)}"`,'branch'):''}
-     <button data-action="navigate" data-path="${esc(key)}" title="${esc(trail(key))}" ${active?'aria-current="page"':''}>${icon(symbol,17)}<span>${esc(name)}</span><small>${number(n)}${f?.capacity?'/'+f.capacity:''}</small></button>${extra}</div>`
+     <button data-action="navigate" data-path="${esc(key)}" title="${esc(caption)}"  ${remote?'aria-haspopup="menu"':''} ${active?'aria-current="page"':''}>${icon(symbol,17)}<span>${esc(name)}</span><small>${number(n)}${f?.capacity?'/'+f.capacity:''}</small></button>${extra}</div>`
   }
   const children=new Map()
   for(const f of db.folders){
@@ -213,15 +228,22 @@ function sidebar(){
   const tags=new Map()
   db.worlds.forEach(w=>w.tags.forEach(t=>tags.set(t,(tags.get(t)||0)+1)))
   return `<div class="brand"><img src="mark.svg" alt=""><strong>VRC<span>WorldStorage</span></strong></div>
-    <nav id="tree" aria-label="ライブラリ">
+    <nav id="tree" aria-label="フォルダー">
+     <div class="section">フォルダー${mini('newFolder','フォルダーを作成','plus','','tiny')}</div>
+     ${navigate('VRChat','VRChat','globe',0,children.has('VRChat'),mini('folderMenu','VRChat の操作','more','aria-haspopup="menu" aria-expanded="false"','tiny menu-button'))}${subtree('VRChat',1)}
+     ${navigate('Local','ローカル','computer',0,children.has('Local'))}${subtree('Local',1)}
+     ${tags.size?`<div class="section">個人タグ</div>`+[...tags].sort((a,b)=>collator.compare(a[0],b[0])).map(([t,n])=>`<div class="nav-row ${tag===t?'active':''}"><button data-action="tag" data-tag="${esc(t)}">${icon('tag',16)}<span>${esc(t)}</span><small>${n}</small></button></div>`).join(''):''}
+    </nav>
+    <nav class="library-nav" aria-label="ライブラリ">
      <div class="section">ライブラリ</div>
      ${navigate('all',areas.all,'all')}${navigate('pinned','ピン留め','pin')}${navigate('unassigned','未分類','tray')}
-     <div class="section">フォルダー${mini('newFolder','フォルダーを作成','plus','','tiny')}</div>
-     ${navigate('Local','ローカル','computer',0,children.has('Local'))}${subtree('Local',1)}
-     ${navigate('VRChat','VRChat','globe',0,children.has('VRChat'))}${subtree('VRChat',1)}
-     ${tags.size?`<div class="section">タグ</div>`+[...tags].sort((a,b)=>collator.compare(a[0],b[0])).map(([t,n])=>`<div class="nav-row ${tag===t?'active':''}"><button data-action="tag" data-tag="${esc(t)}">${icon('tag',16)}<span>${esc(t)}</span><small>${n}</small></button></div>`).join(''):''}
     </nav>
-    <div class="sidebar-footer">${button('history','バックアップ','time','nav')}${button('settings','設定','settings','nav')}</div>`
+    <div class="sidebar-footer">
+      ${button('backup','バックアップ','backup','nav','title="ライブラリ全体を ZIP に保存"')}
+      ${button('history','履歴・復元','time','nav')}
+      ${button('session','ログイン管理','account','nav')}
+      ${button('settings','設定','settings','nav')}
+    </div>`
 }
 function render(){
   shell.innerHTML=`<aside id="sidebar">${sidebar()}</aside>
@@ -229,12 +251,16 @@ function render(){
      <header class="topbar">
        ${mini('toggleSidebar','サイドバーの表示切替','panel')}
        <div class="search">${icon('search')}<input id="search" type="search" aria-label="ワールドを検索" placeholder="ワールド名、作者、タグを検索" value="${esc(term)}" autocomplete="off"><kbd>Ctrl K</kbd></div>
-       <div class="top-actions">${mini('refresh','再読み込み（F5）','refresh')}${mini('openFavorites','エクスプローラーで開く','folderOpen')}
-       ${button('import','取り込み','import')}
-       <button data-action="sync" class="primary">${icon('sync')}同期${db.pending?'<b>!</b>':db.changes.length?`<b>${db.changes.length}</b>`:''}</button></div>
+       <div class="top-actions">
+        ${button('refresh','再読み込み','refresh','','title="再読み込み（F5）"')}
+        ${button('openFavorites','フォルダーを開く','folderOpen','','title="エクスプローラーで開く"')}
+        ${button('import','取り込み','import')}
+        ${button('compare','差分を確認','compare')}
+        <button data-action="sync" class="primary">${icon('upload')}VRChat に反映${db.pending?'<b>!</b>':db.changes.length?`<b>${db.changes.length}</b>`:''}</button>
+       </div>
      </header>
      <div id="download" hidden></div>
-     ${db.pending?`<div class="alert">${icon('warn')}未完了の同期があります。${button('sync','処理を確認')}</div>`:''}
+     ${db.pending?`<div class="alert">${icon('warn')}VRChat への反映が途中です。${button('sync','処理を確認')}</div>`:''}
      ${db.notices.map(s=>`<div class="alert" title="${esc(s)}">${icon('warn')}<span>${esc(s)}</span>${button('openFavorites','保存場所を開く')}</div>`).join('')}
      <div class="split"><main>
        <div id="toolbar"></div><div id="batch"></div>
@@ -251,6 +277,7 @@ function toolbar(){
  return `<div class="heading"><h1 title="${esc(currentTitle())}">${esc(currentTitle())}</h1>
    <span id="total">${number(visible.length)} 件</span>${byPath.has(area)?mini('showFolder','このフォルダーを開く','folderOpen'):''}${canRemove?mini('removeFolder','空フォルダーを削除','trash'):''}</div>
    <div class="tools">
+   ${button('classify','条件で分類','tag','compact classify',visible.length?'':'disabled')}
    ${mini('many',many?'選択を終了':'複数選択','select',`aria-pressed="${many}"`)}
    <label class="select ${filter!=='all'?'active':''}">${icon('filter',16)}<select id="filter" aria-label="絞り込み">${Object.entries(filterNames).map(([k,v])=>option(k,v,filter)).join('')}</select>${icon('down',13)}</label>
    <label class="select">${icon('sort',16)}<select id="sort" aria-label="並べ替え">${Object.entries(sorts).map(([k,v])=>option(k,v,db.preferences.sort)).join('')}</select>${icon('down',13)}</label>
@@ -262,8 +289,12 @@ function query(){
  const compare=(a,b)=>collator.compare(a.name,b.name)||a.id.localeCompare(b.id)
  const stamp=w=>Date.parse(w.added)||Date.parse(w.firstSeen)||0
  const recent=(a,b)=>stamp(b)-stamp(a)||compare(a,b)
- const sorting={recent,oldest:(a,b)=>stamp(a)-stamp(b)||compare(a,b),name:compare,author:(a,b)=>collator.compare(a.author||'〜',b.author||'〜')||compare(a,b),updated:(a,b)=>(Date.parse(b.updated)||0)-(Date.parse(a.updated)||0)||compare(a,b),pinned:(a,b)=>Number(b.pinned)-Number(a.pinned)||recent(a,b)}
+ const folder=w=>w.folder.startsWith('VRChat/')?'0'+w.folder:w.folder?'1'+w.folder:'2'
+ const firstTag=w=>[...w.worldTags,...w.tags].sort(collator.compare)[0]||''
+ const sorting={folder:(a,b)=>collator.compare(folder(a),folder(b))||compare(a,b),
+ tag:(a,b)=>Number(!firstTag(a))-Number(!firstTag(b))||collator.compare(firstTag(a),firstTag(b))||compare(a,b),recent,oldest:(a,b)=>stamp(a)-stamp(b)||compare(a,b),name:compare,author:(a,b)=>collator.compare(a.author||'〜',b.author||'〜')||compare(a,b),updated:(a,b)=>(Date.parse(b.updated)||0)-(Date.parse(a.updated)||0)||compare(a,b),pinned:(a,b)=>Number(b.pinned)-Number(a.pinned)||recent(a,b)}
  visible=db.worlds.filter(w=>{
+  if(refinement&&!refinement.ids.has(w.id))return false
   if(tag&&!w.tags.includes(tag))return false
   if(area==='pinned'&&!w.pinned||area==='unassigned'&&w.folder)return false
   if(!['all','pinned','unassigned'].includes(area)&&w.folder!==area&&!w.folder.startsWith(area+'/'))return false
@@ -353,12 +384,12 @@ function worldCard(w){
 }
 function batch(){
  const n=picked.size
- $('#batch').innerHTML=!many?'':`<div class="batch">
+ $('#batch').innerHTML=(refinement?`<div class="refinement">${icon('filter',14)}<span>${esc(refinement.label)}</span>${button('clearMatches','抽出を解除','close','text-button')}</div>`:'')+(!many?'':`<div class="batch">
   ${button('selectAll',n===visible.length&&n?'選択を解除':'すべて選択','select','compact')}
   <strong>${number(n)} 件を選択</strong><div class="spacer"></div>
   ${button('detach','分類から外す','unassign','compact',n?'':'disabled')}
   ${button('move','移動','move','primary compact',n?'':'disabled')}
-  ${mini('endMany','選択を終了','close')}</div>`
+  ${mini('endMany','選択を終了','close')}</div>`)
 }
 function welcome(){
  return `<div class="welcome">
@@ -375,7 +406,7 @@ function sourceButtons(){
  <span><strong>${sourceNames[key]}</strong><small>${key==='vrchat'?'公式アカウントから取得・要認証':db.sources[key]?'この PC のデータベースから取り込み':'データベースの場所を設定'}</small></span>${icon('next',16)}</button>`).join('')
 }
 function emptyResults(){
- if(term||filter!=='all'||tag)return empty('search','一致するワールドがありません','キーワードや絞り込み条件を変更してください。',button('clearFilter','条件をクリア'))
+ if(term||filter!=='all'||tag||refinement)return empty('search','一致するワールドがありません','キーワードや絞り込み条件を変更してください。',button('clearFilter','条件をクリア'))
  if(area==='VRChat'&&!db.hasBaseline)return empty('globe','VRChat と接続','公式のお気に入りを読み取ると、グループ別に整理できます。',button('official','取得内容を確認','import','primary'))
  if(!db.worlds.length&&area==='all')return welcome()
  if(area==='pinned')return empty('pin','ピン留めしたワールドはありません','カードのピンを押すと、ここからすぐに開けます。',button('home','ワールド一覧へ'))
@@ -419,6 +450,7 @@ function detail(){
    ${w.tags.length?`<div class="chips">${w.tags.map(t=>`<button data-action="tag" data-tag="${esc(t)}"># ${esc(t)}</button>`).join('')}</div>`:''}
    ${w.memo?`<p>${esc(w.memo)}</p>`:'<span class="muted">メモはありません</span>'}
   </section>
+  ${w.worldTags.length?`<section class="block"><h3>ワールドタグ</h3><div class="chips">${w.worldTags.map(t=>`<button data-action="worldTag" data-tag="${esc(t)}"># ${esc(t)}</button>`).join('')}</div></section>`:''}
   <section class="block"><h3>ワールド情報</h3>
     <p>${label(w.description,'説明はありません')}</p>
     <dl>${info.map(([key,value])=>`<dt>${key}</dt><dd>${esc(value)}</dd>`).join('')}</dl>
@@ -429,7 +461,7 @@ function detail(){
  el.querySelector('.detail-scroll').scrollTop=0
 }
 function switchArea(key,t=''){
- area=key;tag=t
+ area=key;tag=t;refinement=null
  if(t)area='all'
  selected='';picked.clear();many=false;term='';filter='all'
  $('#search').value=''
@@ -477,7 +509,7 @@ async function annotate(w,patch){
  db.personalRevision=await rpc('annotate',{revision:db.personalRevision,id:w.id,note})
  Object.assign(w,note)
  folderCounts.set('pinned',db.worlds.filter(item=>item.pinned).length)
- w.search=fold([w.name,w.author,w.description,w.id,w.memo,...w.tags,trail(w.folder)].join('\n'))
+ w.search=fold([w.name,w.author,w.description,w.id,w.memo,...w.tags,...w.worldTags,trail(w.folder)].join('\n'))
  if(tag&&!db.worlds.some(w=>w.tags.includes(tag)))tag=''
  refreshNav();draw()
 }
@@ -487,6 +519,75 @@ async function prefs(change){
  db.preferences=preferences
  setTheme()
  draw()
+}
+
+function classify(){
+ const scope=visible.slice()
+ if(!scope.length)return
+ const choices={world:'ワールドタグ',personal:'個人タグ',author:'作者',text:'名前・説明・メモ'}
+ const fields={world:w=>w.worldTags,personal:w=>w.tags,author:w=>w.author?[w.author]:[]}
+ const catalogs={}
+ for(const [key,values] of Object.entries(fields)){
+  const items=new Map()
+  for(const w of scope)for(const value of new Set(values(w)))items.set(value,(items.get(value)||0)+1)
+  catalogs[key]=[...items].sort((a,b)=>b[1]-a[1]||collator.compare(a[0],b[0]))
+ }
+ let mode=catalogs.world.length?'world':catalogs.personal.length?'personal':'text'
+ let result=[],exact=false
+ dialog('条件で分類',`<p class="subtitle">表示中の ${number(scope.length)} 件から抽出します。移動先には既存のフォルダーか、新しいローカルフォルダーを選べます。</p>
+ <div class="match-mode" role="group" aria-label="分類条件">${Object.entries(choices).map(([k,v])=>`<button type="button" data-mode="${k}">${v}</button>`).join('')}</div>
+ <label class="field"><span id="matchTitle"></span><input id="matchWord" type="search" autocomplete="off" maxlength="200" autofocus></label>
+ <div id="suggestions" class="chips"></div>
+ <div id="matchPreview" aria-live="polite"></div>`,
+ '移動先を選ぶ',()=>{
+   if(result.length)chooseMove(result.map(w=>w.id))
+ },{wide:true,left:'<button type="button" id="showMatches">抽出して選択</button>'})
+ const input=$('#matchWord'),chips=$('#suggestions'),show=$('#showMatches'),submit=modal.querySelector('[type=submit]')
+ function renderResults(){
+  const str=fold(input.value).trim()
+  const words=str.split(/\s+/).filter(Boolean)
+  result=str?scope.filter(w=>{
+   if(mode==='text'){
+    const fields=fold([w.name,w.description,w.memo].join(' '))
+    return words.every(word=>fields.includes(word))
+   }
+   return fields[mode](w).some(v=>exact?fold(v).trim()===str:fold(v).includes(str))
+  }):[]
+  show.disabled=submit.disabled=!result.length
+  chips.hidden=mode==='text'
+  if(!chips.hidden){
+   const options=catalogs[mode].filter(([v])=>fold(v).includes(str)).slice(0,12)
+   chips.innerHTML=options.map(([v,n])=>`<button type="button" data-value="${esc(v)}" aria-pressed="${exact&&v===input.value}">${esc(v)} <small>${number(n)}</small></button>`).join('')||
+    `<span class="muted">${catalogs[mode].length?'一致する候補はありません。':mode==='world'?'この一覧には保存済みのワールドタグがありません。作者や説明文でも抽出できます。':'この一覧にはまだ登録されていません。'}</span>`
+  }
+  $('#matchPreview').innerHTML=!str?hint('候補を選ぶと完全一致、入力すると部分一致で抽出します。'):
+   `<div class="row"><strong>該当するワールド　${number(result.length)} 件</strong><small>${exact?'完全一致':'部分一致'}</small></div>
+   ${result.length?`<div class="matches">${result.map(w=>`<div title="${esc(w.name)}"><span>${esc(w.name)}</span><small>${esc(trail(w.folder))}</small></div>`).join('')}</div>`:''}`
+ }
+ function setMode(key){
+  mode=key
+  exact=false
+  input.value=''
+  for(const b of modal.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',b.dataset.mode===key)
+  $('#matchTitle').textContent=choices[key]
+  input.placeholder=mode==='text'?'キーワードを空白で区切って検索':'入力するか、下の候補を選択'
+  renderResults()
+  input.focus()
+ }
+ for(const b of modal.querySelectorAll('[data-mode]'))b.addEventListener('click',()=>setMode(b.dataset.mode))
+ chips.addEventListener('click',e=>{
+  const item=e.target.closest('[data-value]')
+  if(item){input.value=item.dataset.value;exact=true;renderResults()}
+ })
+ input.addEventListener('input',()=>{exact=false;renderResults()})
+ show.addEventListener('click',()=>{
+  if(!result.length)return
+  refinement={ids:new Set(result.map(w=>w.id)),label:choices[mode]+'「'+input.value.trim()+'」'}
+  closeDialog()
+  selected='';many=true;picked=new Set(refinement.ids)
+  draw(true)
+ })
+ setMode(mode)
 }
 
 function targetOptions(current,localOnly){
@@ -505,7 +606,7 @@ function chooseMove(ids,create=false){
  dialog(heading,`<label class="field">${create?'親フォルダー':'移動先'}
  <select name="destination">${targetOptions(start,create)}</select></label>
  <label class="field">${create?'フォルダー名':'新しいフォルダーを作る場合のみ入力'}<input name="folder" ${create?'autofocus required':''} maxlength="64" placeholder="${create?'例：写真撮影':'ローカルにのみ作成できます'}"></label>
- ${create?'':hint('移動はこの PC 内で行います。公式グループの変更は「同期」で別途確認できます。')}`, '内容を確認',form=>previewEdit({ids,destination:form.get('destination'),folder:String(form.get('folder')).trim()}))
+ ${create?'':hint('移動はこの PC 内で行います。公式との違いは「差分を確認」で確認できます。')}`, '内容を確認',form=>previewEdit({ids,destination:form.get('destination'),folder:String(form.get('folder')).trim()}))
 }
 async function previewEdit(params,action='move'){
  const p=await rpc(action,{revision:db.revision,...params})
@@ -519,17 +620,91 @@ async function previewEdit(params,action='move'){
  dialog(title,`<p class="subtitle">${p.changes.length?`${number(p.changes.length)} 件のワールドの所属を変更します。`:''}</p>
  ${folders}${changesHTML(p.changes)}
  ${p.warning&&!removing?hint('変更範囲にご注意ください。多数のワールドの変更またはフォルダーの整理を含みます。','warn'):''}
- ${p.official?hint('公式グループを含みます。VRChat への反映には別途同期が必要です。','warn'):''}
- ${hint(detach?'保存情報とメモは残ります。「未分類」から再登録できます。':restoring?'ローカルの分類を復元します。メモや画像、公式アカウントは変更しません。':'変更前の分類を自動でバックアップします。')}`,
+ ${p.official?hint('VRChat のグループを含みます。公式の変更は「VRChat に反映」で別途確認してください。','warn'):''}
+ ${hint(detach?'保存情報とメモは残ります。「未分類」から再登録できます。':restoring?'ローカルの分類を復元します。メモや画像、公式アカウントは変更しません。':'変更前の分類は復元ポイントに保存します。')}`,
  actionName,async()=>{
   await applyRefresh('applyEdit',{token:p.token},n=>n?'分類を更新し、中身のあるフォルダーを残しました':'分類を更新しました')
  },{danger:detach||removing,wide:p.changes.length>0})
 }
-function history(){
- const points=db.points.map(p=>`<div class="point"><div><strong>${generations[p.key]}</strong><small>${esc(new Date(p.at).toLocaleString('ja-JP'))} ・ ${p.count} 件</small></div>${button('restore','差分を確認','time','compact',`data-key="${p.key}"`)}</div>`).join('')
- dialog('バックアップ',`<p>ショートカットの所属とフォルダー構成を保存します。変更前の自動退避とは別に、現在の状態も記録できます。</p>
- ${points||'<p class="muted">まだ復元ポイントがありません。</p>'}
- ${hint('復元の前に差分を確認できます。バックアップに個人メモや画像は含まれません。')}`,'現在の分類を保存',()=>applyRefresh('checkpoint',{revision:db.revision},()=>'現在の分類を保存しました'),{left:db.points.length?button('backups','保存先','folderOpen','compact'):''})
+function hideFolderMenu(restore=false){
+ if(menu.hidden)return
+ menu.hidden=true
+ menuOrigin?.setAttribute('aria-expanded','false')
+ if(restore)menuOrigin?.focus({preventScroll:true})
+ menuOrigin=null
+}
+function showFolderMenu(anchor,x,y){
+ if(busy||modal.open)return
+ hideFolderMenu()
+ const row=anchor.closest('[data-remote]')
+ if(!row)return
+ const path=row.dataset.remote
+ menuOrigin=anchor
+ anchor.setAttribute('aria-expanded','true')
+ const item=(a,t,i,attr='')=>button(a,t,i,'',`role="menuitem" ${attr}`)
+ menu.innerHTML=`${item('openGroup','フォルダーを開く','folderOpen','data-path="'+esc(path)+'"')}
+  <hr>
+  ${item('official','VRChat から読み込む','import')}
+  ${item('backup','VRChat 全体を ZIP に保存','backup','data-scope="VRChat"')}
+  ${item('history','履歴・復元','time')}
+  <hr>
+  ${item('compare','差分を確認','compare')}
+  ${item('sync','VRChat に反映','upload')}
+  <hr>
+  ${item('session','ログイン管理','account')}`
+ menu.hidden=false
+ const r=anchor.getBoundingClientRect()
+ menu.style.left=Math.max(6,Math.min(x??r.right-10,innerWidth-menu.offsetWidth-8))+'px'
+ menu.style.top=Math.max(6,Math.min(y??r.bottom,innerHeight-menu.offsetHeight-8))+'px'
+ menu.querySelector('button').focus({preventScroll:true})
+}
+document.addEventListener('contextmenu',e=>{
+ const row=e.target.closest('[data-remote]')
+ if(!row)return
+ e.preventDefault()
+ showFolderMenu(row.querySelector('[data-action=navigate]'),e.clientX,e.clientY)
+})
+document.addEventListener('pointerdown',e=>{
+ if(!menu.contains(e.target)&&!e.target.closest('[data-action=folderMenu]'))hideFolderMenu()
+})
+document.addEventListener('keydown',e=>{
+ const anchor=e.target.closest('button[data-action=navigate][aria-haspopup=menu]')
+ if(anchor&&(e.key==='ContextMenu'||(e.shiftKey&&e.key==='F10'))){
+  e.preventDefault()
+  showFolderMenu(anchor)
+  return
+ }
+ if(menu.hidden)return
+ if(e.key==='Escape'||e.key==='Tab'){
+  if(e.key==='Escape')e.preventDefault()
+  hideFolderMenu(true)
+  e.stopImmediatePropagation()
+  return
+ }
+ const choices=[...menu.querySelectorAll('button')]
+ const index=choices.indexOf(document.activeElement)
+ const keys={Home:0,End:choices.length-1,ArrowDown:(index+1)%choices.length,ArrowUp:(index+choices.length-1)%choices.length}
+ if(Object.hasOwn(keys,e.key)){e.preventDefault();choices[keys[e.key]].focus()}
+ else if(e.key!=='Enter'&&e.key!==' ')hideFolderMenu(true)
+ e.stopImmediatePropagation()
+})
+window.addEventListener('blur',()=>hideFolderMenu())
+window.addEventListener('resize',()=>hideFolderMenu())
+document.addEventListener('scroll',e=>{if(!menu.contains(e.target))hideFolderMenu()},true)
+
+async function saveBackup(scope){
+ const item=await rpc('backup',{source:scope})
+ const label=scope==='VRChat'?'VRChat':'ライブラリ全体'
+ toast(`${label}の ${number(item.count)} 件を ZIP に保存しました。履歴・復元から開けます。`)
+}
+async function history(){
+ const archives=await rpc('listBackups')
+ const points=db.points.map(p=>`<div class="point"><div><strong>${generations[p.key]}</strong><small>${esc(new Date(p.at).toLocaleString('ja-JP'))} ・ ${p.count} 件</small></div>${button('restore','復元内容を確認','time','compact',`data-key="${p.key}"`)}</div>`).join('')
+ const zips=archives.map(item=>`<div class="point"><div title="${esc(item.name)}"><strong>${item.scope==='VRChat'?'VRChat':'ライブラリ全体'}　${esc(new Date(item.at).toLocaleString('ja-JP'))}</strong><small>ZIP ・ ${(item.bytes/1048576).toFixed(2)} MB</small></div>${button('restore','復元内容を確認','time','compact',`data-key="${esc(item.name)}"`)}</div>`).join('')
+ dialog('履歴・復元',`<p>保存時の分類をこの PC に戻します。実行前に戻す内容を確認できます。</p>
+ <h3>手動で保存した ZIP</h3>${zips?`<div class="archives">${zips}</div>`:'<p class="muted">左下の「バックアップ」でライブラリ全体を保存できます。</p>'}
+ <h3>分類の復元ポイント</h3>${points||'<p class="muted">まだ復元ポイントがありません。</p>'}
+ ${hint('分類の復元ではメモ、画像、VRChat の登録内容を変更しません。ZIP に含まれるデータはフォルダーから確認できます。')}`,'',null,{wide:true,left:button('backups','ZIP の保存先を開く','folderOpen','compact')})
 }
 function importDialog(){
  dialog('取り込み',`<p>取得元を選択してください。取り込み済みのワールドは ID で照合します。</p><div class="sources">${sourceButtons()}</div>`, '',null,{left:button('images','画像を取得','photo','compact')})
@@ -549,7 +724,7 @@ function importFrom(key){
  })
  modal.dataset.progress='ローカルのお気に入りを取り込んでいます'
 }
-const imageConflicts=new Set(['newFolder','removeFolder','move','detach','restore','history','refresh','source','import','images','imageOne','sync','official','session','settings','logout'])
+const imageConflicts=new Set(['newFolder','removeFolder','move','detach','restore','history','backup','compare','classify','refresh','source','import','images','imageOne','sync','official','session','settings','logout'])
 const inArea=key=>db.worlds.filter(w=>w.folder===key||w.folder.startsWith(key+'/'))
 const available=worlds=>worlds.filter(w=>w.canFetch&&!w.image)
 const fresh=worlds=>available(worlds).filter(w=>!w.imageMissing)
@@ -582,8 +757,8 @@ function images(id='',choice=''){
   scopes.push(['one',w.name,[w]])
  }else{
   if(picked.size)scopes.push(['selected','選択したワールド',visible.filter(w=>picked.has(w.id))])
-  if(area!=='all'||term||tag||filter!=='all')scopes.push(['visible','表示中の一覧（'+currentTitle()+'）',visible])
-  scopes.push(['all','すべてのワールド',area==='all'&&!term&&!tag&&filter==='all'?visible:db.worlds])
+  if(area!=='all'||refinement||term||tag||filter!=='all')scopes.push(['visible','表示中の一覧（'+currentTitle()+'）',visible])
+  scopes.push(['all','すべてのワールド',area==='all'&&!refinement&&!term&&!tag&&filter==='all'?visible:db.worlds])
   for(const key of ['Local','VRChat']){
    const items=inArea(key)
    if(items.length)scopes.push([key,areas[key]+' 全体',items])
@@ -622,7 +797,7 @@ function images(id='',choice=''){
 }
 function beginDownload(worlds){
  if(downloading||!worlds.length)return
- if(!db.revision||db.pending){toast('フォルダーと未完了の同期を確認してください。',true);return}
+ if(!db.revision||db.pending){toast('フォルダーと途中の反映を確認してください。',true);return}
  const ids=worlds.map(w=>w.id)
  downloading={ids:new Set(ids),stopping:false}
  const bar=$('#download')
@@ -690,7 +865,7 @@ async function applyRefresh(action,data,message){
  try{result=await rpc(action,data)}catch(e){
   closeDialog()
   try{await reload()}catch{}
-  dialog('処理結果の確認',hint(errorText(e),'warn')+(db.pending?button('sync','未完了の同期を確認','sync'):'')+button('logs','ログフォルダーを開く','folderOpen','text-button'))
+  dialog('処理結果の確認',hint(errorText(e),'warn')+(db.pending?button('sync','途中の反映を確認','sync'):'')+button('logs','ログフォルダーを開く','folderOpen','text-button'))
   return
  }
  closeDialog()
@@ -721,29 +896,45 @@ function settings(pathsOnly=false){
   await reload()
   toast('設定を保存しました')
   if(pathsOnly)importDialog()
- },{wide:true,left:button('session','認証の管理','globe','compact')})
+ },{wide:true,left:button('session','ログイン管理','account','compact')})
 }
 async function session(){
  const status=await rpc('session')
- const logged=status==='authenticated'
- dialog('認証の管理',`<p>常駐プロセス　<strong>${logged?'認証済み':status==='disconnected'?'未接続':'未認証'}</strong></p>
- ${hint('アプリを閉じても常駐認証は維持されます。認証情報は別のウィンドウにだけ入力してください。')}
- ${!logged?'<p>本人利用向けの試験機能です。利用条件上許容される場合のみ認証してください。ここではお気に入りの取得や同期を行いません。</p>':''}
- ${status!=='disconnected'?button('logout','ログアウトして常駐認証を終了','logout'):''}`,
- logged?'':'認証を開始',async()=>{await rpc('login');await session()})
- modal.dataset.progress='常駐認証に接続しています'
+ const logged=status.state==='authenticated'
+ const connected=status.state!=='disconnected'
+ const old=connected&&!status.window
+ dialog('ログイン管理',`<div class="point account-state">${icon('account',21)}<strong>VRChat</strong><span class="spacer"></span><strong>${logged?'ログイン済み':connected?'未ログイン':'未接続'}</strong></div>
+ ${old?hint('以前の常駐認証に接続しています。現在のセッションはそのまま使えます。新しいログイン画面、グループの表示名、ワールドタグを使うには、ログアウトしてからここで再度ログインしてください。','warn'):''}
+ ${logged?hint('アプリを閉じてもログイン状態は維持されます。'):hint('本人利用向けの試験機能です。利用条件を確認し、ご本人のアカウントでご利用ください。')}
+ ${!logged?`<p>認証情報は専用の${old?'コンソール':'ログイン画面'}に入力してください。ログインだけではお気に入りを読み取ったり変更したりしません。</p>`:''}
+ ${connected?button('logout',logged?'ログアウトして常駐認証を終了':'常駐認証を終了','logout','compact'):''}`,
+ logged?'':'ログイン',async()=>{await rpc('login');await session()})
+ modal.dataset.progress='別の認証画面でログインしてください'
 }
-function syncDialog(){
- if(db.pending)return recovery()
+async function compareDialog(){
+ await reload()
+ if(db.pending){dialog('差分を確認',hint('VRChat への反映が途中です。「VRChat に反映」で処理状況を確認してください。','warn'));return}
+ if(!db.revision){dialog('差分を確認',hint('フォルダーと保存状態を確認し、再読み込みしてください。','warn'));return}
  const n=db.changes.length
- dialog('VRChat と同期',`<p class="subtitle">${db.hasBaseline?'前回確認した公式の所属と、この PC の分類を比較します。':'最初に、公式のお気に入りとグループを取り込んでください。'}</p>
- ${db.hasBaseline?`<div class="point"><strong>ローカルの変更</strong><b>${n} 件</b></div>${changesHTML(db.changes,'remote')}`:''}
- ${n>1?hint('初期版の実同期は1ワールドずつです。変更を1件に絞ってください。','warn'):''}
- ${hint('取得と比較では VRChat を変更しません。差分がある場合のみ、対象を確認して適用できます。')}`,
- '公式から取得して比較',()=>official(),{wide:true,left:button('session','認証の管理','globe','compact')})
+ dialog('差分を確認',`<p class="subtitle">前回確認した VRChat の所属と、この PC の「VRChat」フォルダーを比較します。</p>
+ ${db.hasBaseline?`<div class="point"><strong>前回の所属 → この PC の分類</strong><b>${n} 件</b></div>${changesHTML(db.changes,'remote')||hint('保存済みの所属と一致しています。')}`:
+ hint('まだ公式の所属を保存していません。「取り込み」から VRChat を読み込んでください。')}
+ ${hint('ここまでの確認はオフラインです。最新の情報を読み取っても、公式への変更は行いません。')}`,
+ db.hasBaseline?'最新の VRChat と比較':'',()=>official('compare'),{wide:true})
 }
-function official(){
+async function syncDialog(){
+ await reload()
  if(db.pending)return recovery()
+ if(!db.revision){dialog('VRChat に反映',hint('フォルダーの構成を確認してください。反映を開始できません。','warn'));return}
+ const n=db.changes.length
+ dialog('VRChat に反映',`<p>この PC の「VRChat」フォルダーの分類を、公式のお気に入りに反映します。「ローカル」のワールドは追加しません。</p>
+ ${db.hasBaseline?`<div class="point"><strong>保存済みの所属からの変更</strong><b>${n} 件</b></div>${changesHTML(db.changes,'remote')}`:hint('まず、公式のお気に入りとグループを読み込んでください。')}
+ ${n>1?hint('反映できるのは 1 ワールドずつです。変更を 1 件に絞ってください。','warn'):''}
+ ${hint('「VRChat」から外したワールドは公式のお気に入りからも外れます。反映の前に最新の情報を読み取り、変更内容を再確認します。')}`,
+ '公式から取得して比較',()=>official('apply'),{wide:true,left:button('session','ログイン管理','account','compact')})
+}
+function official(mode='read'){
+ if(db.pending){toast('「VRChat に反映」で途中の処理を確認してください。',true);return}
  dialog('公式のお気に入りを読み取る',`<p>VRChat に接続し、本人のグループ・所属・ワールド情報をこの PC に保存します。認証が必要な場合は別ウィンドウでログインしてください。</p>
  ${!db.hasBaseline?hint('初回は、ローカルに同じワールドがある場合に公式の分類へ移します。','warn'):''}
  ${hint('本人利用向けの試験機能です。利用条件上許容される場合のみ実行してください。公式側の書き込みは行いません。')}
@@ -751,13 +942,20 @@ function official(){
  '読み取りを開始',async form=>{
   const want=form.has('download')
   let r
-  try{r=await rpc('official',{revision:db.revision})}catch(e){
+  try{r=await rpc('official',{revision:db.revision,source:mode==='apply'?'apply':''})}catch(e){
     closeDialog()
     await reload()
     dialog('読み取り結果',hint(errorText(e),'warn')+button('logs','ログを開く','folderOpen','text-button'))
     return
   }
   const desc=`${r.groups} グループ・${r.favorites} 件を取得しました。${r.unavailable?`詳細を取得できないワールドが ${r.unavailable} 件あります。`:''}`
+  if(r.count&&mode!=='apply'){
+   closeDialog()
+   await reload()
+   dialog('最新の VRChat との差分',`<p>${esc(desc)}</p>${changesHTML(r.changes,'remote')}
+   ${hint('読み取りが完了しました。VRChat は変更していません。変更する場合は一覧上部の「VRChat に反映」を選んでください。')}`,'',null,{wide:true,afterClose:want?()=>downloadArea('VRChat'):null})
+   return
+  }
   if(!r.count){
    closeDialog()
    await reload()
@@ -766,6 +964,7 @@ function official(){
    return
   }
   dialog('公式への変更予定',`<p>${esc(desc)}</p>${changesHTML(r.changes,'remote')}
+  ${want?hint('この画面を閉じた後、選択済みの公開画像の取得を開始します。'):''}
   ${!r.token?hint('複数ワールドまたは大きな変更を含むため、この計画は適用できません。','warn'):
    hint('この操作で公式のお気に入りが変わります。解除・再登録により、登録IDや順序が変わる場合があります。','warn')}
   ${r.token?'<label class="checkbox"><input type="checkbox" required>上記の1ワールドに限り、VRChat への変更を許可する</label>':''}`,
@@ -777,13 +976,13 @@ function official(){
     await reload()
     if(want)downloadArea('VRChat')
   })})
-  modal.dataset.progress='公式の所属を確認して変更を適用しています'
+  modal.dataset.progress='公式の所属を確認して反映しています'
  })
  modal.dataset.progress='VRChat に接続しています'
 }
 async function recovery(){
  const p=await rpc('recovery')
- const title=p.restoring?'元の所属への復元を再開':'未完了の同期を確認'
+ const title=p.restoring?'元の所属への復元を再開':'途中の反映を確認'
  dialog(title,`<p>確定済み ${p.done} / ${p.count} 操作${p.unknown?' ・ 応答が未確定の操作があります':''}</p>
  <h3>進行中の計画</h3>${changesHTML(p.changes,'remote')}
  ${p.unconfirmed?`<h3>結果が未確定の操作</h3>${changesHTML([p.unconfirmed],'remote')}${hint('このワールドの元の状態は「'+(p.original?trail(p.original):'公式未登録')+'」です。実行時に公式の状態を確認します。','warn')}`:''}
@@ -791,7 +990,7 @@ async function recovery(){
  ${hint('適用前に公式側を再照合します。復元しても登録 ID と順序は元に戻らない場合があります。ローカルの分類は変更しません。','warn')}
  <label class="field">処理方法<select name="mode">${option('resume','中断した処理を再開','resume')}${p.restoring?'':option('rollback','元の所属へ復元','')}</select></label>
  <label class="checkbox"><input type="checkbox" required>上記の処理による公式への変更を許可する</label>`,
- '実行',form=>applyRefresh(form.get('mode'),{token:p.token},()=> '同期の復旧と照合が完了しました'),{wide:true,danger:true,left:button('session','認証の管理','globe','compact')})
+ '実行',form=>applyRefresh(form.get('mode'),{token:p.token},()=> '反映の復旧と照合が完了しました'),{wide:true,danger:true,left:button('session','ログイン管理','account','compact')})
  modal.dataset.progress='同期記録を照合しています'
 }
 
@@ -812,6 +1011,14 @@ const actions={
  navigate:b=>switchArea(b.dataset.path),
  home:()=>switchArea('all'),
  tag:b=>switchArea('all',b.dataset.tag),
+ worldTag:b=>{
+  const value=b.dataset.tag
+  switchArea('all')
+  refinement={label:'ワールドタグ「'+value+'」',ids:new Set(db.worlds.filter(w=>w.worldTags.includes(value)).map(w=>w.id))}
+  draw(true)
+ },
+ clearMatches:()=>{refinement=null;many=false;picked.clear();draw(true)},
+ classify,
  toggleSidebar:()=>{
   if(selected&&window.innerWidth<=1050){selectWorld(selected);shell.classList.remove('nav-hidden')}
   else shell.classList.toggle('nav-hidden')
@@ -834,6 +1041,8 @@ const actions={
  logs:()=>rpc('open',{source:'logs'}),
  backups:()=>rpc('open',{source:'backups'}),
  showFolder:()=>rpc('open',{source:'folder',destination:area,revision:db.revision}),
+ folderMenu:b=>menu.hidden?showFolderMenu(b):hideFolderMenu(true),
+ openGroup:b=>rpc('open',{source:'folder',destination:b.dataset.path,revision:db.revision}),
  record:()=>rpc('open',{source:'record',id:selected}),
  url:()=>rpc('open',{source:'url',id:selected}),
  copy:()=>copyText(urlFor(selected)),
@@ -848,13 +1057,15 @@ const actions={
  removeFolder:()=>run('フォルダーを確認しています',()=>previewEdit({destination:area},'removeFolder')),
  import:importDialog,
  source:b=>importFrom(b.dataset.source),
- sync:()=>run('同期の状態を確認しています',syncDialog),
- official:()=>run('同期の状態を確認しています',official),
+ compare:()=>run('保存済みの所属と比較しています',compareDialog),
+ sync:()=>run('VRChat への反映内容を確認しています',syncDialog),
+ official:()=>run('読み取りの準備をしています',()=>official()),
  session:()=>run('認証状態を確認しています',session),
  logout:()=>dialog('常駐認証の終了',hint('この PC のほかの配布ビルドも含め、次回の公式接続時に再認証が必要になります。','warn'),'ログアウトして終了',async()=>{
     await rpc('logout');closeDialog();toast('ログアウトして常駐認証を終了しました')
  },{danger:true}),
- history,
+ backup:b=>run('ZIP を作成して内容を検証しています',()=>saveBackup(b.dataset.scope||'Library')),
+ history:()=>run('履歴を読み込んでいます',history),
  restore:b=>run('復元対象を確認しています',()=>previewEdit({generation:b.dataset.key},'restore')),
  settings:()=>settings(),
  images:()=>run('保存画像を調べています',images),
@@ -869,6 +1080,7 @@ document.addEventListener('click',async e=>{
  const b=e.target.closest('button[data-action]')
  if(!b||busy||b.disabled)return
  const action=b.dataset.action
+ if(action!=='folderMenu')hideFolderMenu(true)
  if(downloading&&imageConflicts.has(action)){toast('画像の取得後に操作できます。先に取得を中止することもできます。');return}
  if(dirty&&action==='session'){showError(Error('設定を保存するか、編集を終了してください。'));return}
  try{

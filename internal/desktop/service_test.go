@@ -258,18 +258,27 @@ func fakeService(t *testing.T) (*Service, *fakeBroker) {
 	s.start = s.connect
 	count := 0
 	s.run = func(ctx context.Context, tool string, args []string, dest any) error {
-		if tool != "auth-session" || !reflect.DeepEqual(args, []string{"--apply", "--read-only", "--window"}) {
+		compare := reflect.DeepEqual(args, []string{"--apply", "--read-only", "--window", "--compare-only"})
+		if tool != "auth-session" || (!compare && !reflect.DeepEqual(args, []string{"--apply", "--read-only", "--window"})) {
 			t.Fatalf("unapproved tool %s %v", tool, args)
 		}
 		count++
 		name := "星と海"
-		snap := vrchatapi.Snapshot{State: b.state, Worlds: map[string]vrcx.World{worldID: {CacheFound: true, Name: &name}}, Unavailable: []string{}}
+		tags := []string{"author_tag_夜空", "author_tag_夜空", "author_tag_Ocean"}
+		snap := vrchatapi.Snapshot{State: b.state, Worlds: map[string]vrcx.World{worldID: {CacheFound: true, Name: &name, Tags: &tags}}, Unavailable: []string{}, GroupNames: map[string]string{"world:worlds1": "星空"}}
 		dir, e := vrchatapi.SaveSnapshot(s.root, fmt.Sprintf("f%d", count), snap)
 		succeeds(t, e)
 		_, e = archive.Import(ctx, s.root, dir, nil)
 		succeeds(t, e)
-		plan, e := officialsync.Prepare(ctx, s.root, dir, nil)
-		succeeds(t, e)
+		var plan officialsync.Result
+		if compare {
+			plan, e = officialsync.Compare(ctx, s.root, dir)
+		} else {
+			plan, e = officialsync.Prepare(ctx, s.root, dir, nil)
+		}
+		if e != nil {
+			return e
+		}
 		*dest.(*officialResult) = officialResult{Authenticated: true, Groups: 2, Favorites: 1, Sync: plan}
 		return nil
 	}
@@ -281,6 +290,32 @@ func TestLoginOnly(t *testing.T) {
 	call(t, s, Request{Action: "login"})
 	if call(t, s, Request{Action: "session"}).(LoginStatus).State != "authenticated" || b.writes != 0 || b.allowed || call(t, s, Request{Action: "library"}).(Library).HasBaseline {
 		t.Fatal("authentication must not import or request write access")
+	}
+}
+
+func TestComparisonShowsRemoteChangesWithoutCreatingPlan(t *testing.T) {
+	s, b := fakeService(t)
+	reload := func() Library { return call(t, s, Request{Action: "library"}).(Library) }
+	v := reload()
+	call(t, s, Request{Action: "official", Revision: v.Revision})
+	v = reload()
+	before, err := os.ReadFile(officialsync.BaselinePath(s.root))
+	succeeds(t, err)
+	b.state.Favorites[0].Group = "world:worlds2"
+	view := call(t, s, Request{Action: "official", Revision: v.Revision}).(SyncReview)
+	if len(view.Changes) != 1 || view.Changes[0].From != "world:worlds2" || view.Changes[0].To != "world:worlds1" || view.Token != "" || b.writes != 0 {
+		t.Fatal(view)
+	}
+	after, err := os.ReadFile(officialsync.BaselinePath(s.root))
+	succeeds(t, err)
+	plans, err := filepath.Glob(filepath.Join(s.root, "data", "sync", "plan-*.json"))
+	succeeds(t, err)
+	if string(before) != string(after) || len(plans) != 0 {
+		t.Fatal("comparison changed baseline or planned a write")
+	}
+	rejected(t, s, Request{Action: "official", Revision: v.Revision, Source: "apply"})
+	if b.writes != 0 || s.plan != nil {
+		t.Fatal("drift permitted a write")
 	}
 }
 
@@ -300,7 +335,13 @@ func TestOfficialReviewAndRecovery(t *testing.T) {
 				t.Fatal("bad library")
 			}
 			dest := ""
+			if !reflect.DeepEqual(v.Worlds[0].WorldTags, []string{"夜空", "Ocean"}) {
+				t.Fatal("world tags not retained")
+			}
 			for _, f := range v.Folders {
+				if f.Group == "world:worlds1" && (f.OfficialName != "星空" || f.Path != "VRChat/01_星空") {
+					t.Fatal("group display label lost")
+				}
 				if f.Group == "world:worlds2" {
 					dest = f.Path
 				}
@@ -321,7 +362,11 @@ func TestOfficialReviewAndRecovery(t *testing.T) {
 			if len(v.Changes) != 1 || v.Changes[0].To != "world:worlds2" {
 				t.Fatal(v.Changes)
 			}
-			plan := call(t, s, Request{Action: "official", Revision: v.Revision}).(SyncReview)
+			read := call(t, s, Request{Action: "official", Revision: v.Revision}).(SyncReview)
+			if read.Token != "" || len(read.Changes) != 1 || s.plan != nil {
+				t.Fatal("comparison authorized writes")
+			}
+			plan := call(t, s, Request{Action: "official", Revision: v.Revision, Source: "apply"}).(SyncReview)
 			if plan.Count != 2 || plan.Token == "" || len(plan.Changes) != 1 || b.writes != 0 {
 				t.Fatal("preview wrote data")
 			}
@@ -345,7 +390,7 @@ func TestOfficialReviewAndRecovery(t *testing.T) {
 				rejected(t, s, Request{Action: "move", IDs: []string{worldID}, Destination: "Local", Revision: v.Revision})
 				b.fail = false
 				review := call(t, s, Request{Action: "recovery"}).(RecoveryReview)
-				if review.Unconfirmed == nil || *review.Unconfirmed != (Change{worldID, "", "world:worlds2"}) || review.Original != "world:worlds1" {
+				if review.Unconfirmed == nil || *review.Unconfirmed != (Change{ID: worldID, From: "", To: "world:worlds2"}) || review.Original != "world:worlds1" {
 					t.Fatal("missing pending operation and original destination", review)
 				}
 				call(t, s, Request{Action: "rollback", Token: review.Token})

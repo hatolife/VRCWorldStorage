@@ -42,20 +42,17 @@ type World struct {
 	Annotation
 }
 type Folder struct {
-	Path     string `json:"path"`
-	Group    string `json:"group,omitempty"`
-	Capacity int    `json:"capacity,omitempty"`
+	Path         string `json:"path"`
+	Group        string `json:"group,omitempty"`
+	Capacity     int    `json:"capacity,omitempty"`
+	OfficialName string `json:"officialName,omitempty"`
 }
 type Point struct {
 	Key   string    `json:"key"`
 	At    time.Time `json:"at"`
 	Count int       `json:"count"`
 }
-type Change struct {
-	ID   string `json:"id"`
-	From string `json:"from"`
-	To   string `json:"to"`
-}
+type Change = officialsync.MembershipChange
 type Library struct {
 	Build            string          `json:"build"`
 	Root             string          `json:"root"`
@@ -142,7 +139,7 @@ func groupChanges(base remote.State, desired map[string]string) []Change {
 	list := []Change{}
 	current := remote.Membership(base)
 	for _, id := range syncplan.Affected(base, desired) {
-		list = append(list, Change{id, current[id], desired[id]})
+		list = append(list, Change{ID: id, From: current[id], To: desired[id]})
 	}
 	return list
 }
@@ -254,6 +251,10 @@ func (s *Service) library() (Library, error) {
 		v.Pending = &Recovery{j.Next, len(j.Plan.Operations), j.Pending, j.Recovering, groupChanges(j.Plan.Remote, j.Plan.Desired)}
 	}
 	groups := map[string]string{}
+	labels, labelErr := favorites.GroupLabels(root)
+	if labelErr != nil && scanErr == nil {
+		return v, fmt.Errorf("公式グループ名を取得できません。再読み込みしてください。")
+	}
 	for _, g := range state.Groups {
 		groups[g.Path] = g.RemoteType + ":" + g.RemoteGroup
 	}
@@ -262,7 +263,7 @@ func (s *Service) library() (Library, error) {
 			continue
 		}
 		key := groups[dir]
-		v.Folders = append(v.Folders, Folder{dir, key, caps[key]})
+		v.Folders = append(v.Folders, Folder{dir, key, caps[key], labels[key]})
 	}
 	entries := map[string]string{}
 	for _, e := range state.Entries {
