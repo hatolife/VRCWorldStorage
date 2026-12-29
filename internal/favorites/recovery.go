@@ -139,10 +139,12 @@ func checkpoint(root string,at time.Time,allowLarge bool)(Diff,error){
 	if err!=nil{return d,err}
 	if g.Current!=nil{
 		if at.Before(g.Current.At){return d,fmt.Errorf("clock moved backwards")}
-		d=Compare(g.Current.State,s)
-		if !reflect.DeepEqual(g.Current.State.Groups,s.Groups){d.Warning=true}
+		base,alignErr:=alignGroups(g.Current.State,s.Groups)
+		if alignErr!=nil{base=g.Current.State}
+		d=Compare(base,s)
+		if alignErr!=nil{d.Warning=true}
 		if d.Warning&&!allowLarge{return d,fmt.Errorf("large change; review diff and explicitly approve")}
-		if reflect.DeepEqual(g.Current.State,s){
+		if reflect.DeepEqual(base,s){
 			// 日付跨ぎでも同一分類は previous を失わない。
 			if day(at)==day(g.Current.At){return d,nil}
 			g.Daily=g.Current
@@ -164,8 +166,10 @@ func Inspect(root string)(Diff,error){
 	g,_,err:=LoadGenerations(root)
 	if err!=nil{return Diff{},err}
 	if g.Current==nil{return Diff{},fmt.Errorf("no checkpoint exists")}
-	d:=Compare(g.Current.State,s)
-	if !reflect.DeepEqual(g.Current.State.Groups,s.Groups){d.Warning=true}
+	base,alignErr:=alignGroups(g.Current.State,s.Groups)
+	if alignErr!=nil{base=g.Current.State}
+	d:=Compare(base,s)
+	if alignErr!=nil{d.Warning=true}
 	return d,nil
 }
 

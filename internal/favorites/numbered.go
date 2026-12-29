@@ -5,6 +5,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -190,16 +191,19 @@ func RefreshGroupNames(root string, s remote.State, labels map[string]string) er
 			return fmt.Errorf("VRChat のグループが一致しません。")
 		}
 		label, ok := labels[g.Key()]
-		if !ok || current.Groups[i].Path != original[i].Path {
+		if !ok {
 			continue
 		}
 		target := numberedPath(i+1, g, label)
 		if !strings.EqualFold(original[i].Path, target) {
 			next[i].Path = target
-			changed = append(changed, i)
+			// Show the official destination in reviews, but retain any manual caption.
+			if current.Groups[i].Path == original[i].Path {
+				changed = append(changed, i)
+			}
 		}
 	}
-	if len(changed) == 0 {
+	if slices.Equal(next, original) {
 		return nil
 	}
 	bytes, err := marshal(Groups{1, next})

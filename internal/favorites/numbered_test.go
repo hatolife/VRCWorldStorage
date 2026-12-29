@@ -59,6 +59,14 @@ func TestNumberedFoldersFollowPrefixNotCaption(t *testing.T) {
 	if err != nil || cur.Groups[0].Path != "VRChat/01_夜_空__" || cur.Groups[2].Path != "VRChat/03_遠景" {
 		t.Fatal(cur, err)
 	}
+	official, err := GroupLabels(r)
+	if err != nil || official["world:worlds1"] != "公式の変更" {
+		t.Fatal(official, err)
+	}
+	diff, err := Inspect(r)
+	if err != nil || len(diff.Changes) != 1 {
+		t.Fatal(diff, err)
+	}
 	plan, err := PlanRestore(r, "current")
 	if err != nil || len(plan.Diff.Changes) != 1 || filepath.ToSlash(filepath.Dir(plan.Diff.Changes[0].After)) != "VRChat/01_夜_空__" {
 		t.Fatal(plan, err)
@@ -69,5 +77,34 @@ func TestNumberedFoldersFollowPrefixNotCaption(t *testing.T) {
 	rename("01_夜_空__", "1_夜")
 	if _, err := Scan(r); err == nil {
 		t.Fatal("bad prefix accepted")
+	}
+}
+
+func TestLabelChangeDoesNotReplacePreviousCheckpoint(t *testing.T) {
+	r := fixture(t)
+	groups := testNumberedState()
+	if err := InitRemoteGroups(r, groups, nil); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(r, "favorites", "VRChat", "01_グループ 1")
+	if err := os.WriteFile(filepath.Join(dir, "A.url"), []byte("[InternetShortcut]\r\nURL="+prefix+a+"\r\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 12, 29, 12, 0, 0, 0, time.UTC)
+	if _, err := Checkpoint(r, at, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := RefreshGroupNames(r, groups, map[string]string{"world:worlds1": "新しい名前"}); err != nil {
+		t.Fatal(err)
+	}
+	if d, err := Inspect(r); err != nil || len(d.Changes) != 0 || d.Warning {
+		t.Fatal(d, err)
+	}
+	if _, err := Checkpoint(r, at.Add(time.Minute), false); err != nil {
+		t.Fatal(err)
+	}
+	g, _, err := LoadGenerations(r)
+	if err != nil || g.Previous != nil || !g.Current.At.Equal(at) {
+		t.Fatal(g, err)
 	}
 }
