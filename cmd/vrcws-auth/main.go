@@ -80,7 +80,7 @@ func login(ctx context.Context,in *bufio.Reader,s *vrchatapi.Session)(bool,error
 	line,err:=in.ReadString('\n')
 	if err!=nil{return false,fmt.Errorf("確認入力を読み取れませんでした。")}
 	if !strings.EqualFold(strings.TrimSpace(line),"y"){return true,nil}
-	user,err:=secret(in,"VRChat のユーザー名またはメールアドレス: ")
+	user,err:=secret(in,"VRChat のユーザー名またはメールアドレス（入力は表示されません）: ")
 	if err!=nil{return false,err}
 	password,err:=secret(in,"VRChat のパスワード（入力は表示されません）: ")
 	if err!=nil{return false,err}
