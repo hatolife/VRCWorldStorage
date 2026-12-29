@@ -97,7 +97,12 @@ IPC は 4 バイト big-endian 長さ付き UTF-8 JSON、最大 32 MiB。Protoco
 
 ## デスクトップからのログイン
 
-GUI からログインが必要な操作を開始した際は、必要に応じて同梱の `vrcws-auth.exe serve-gui` をコンソールなしで起動する。常駐プロセスの `hello` と `status` の応答で `ensure-window` と `world-tags` の対応を判定する。前者を広告する場合だけ GUI ログインを要求し、後者は読み取り専用の `world-detail` がタグを返せることを示す。IPC 版は 1 を維持する。
+GUI でログインが必要になり、常駐認証がなければ同梱の `vrcws-auth.exe serve-gui` をコンソールなしで起動する。`hello` と `status` で機能を確認する。IPC は版 1 のまま、要求の引数や認証情報の扱いは変えない。
+
+- `ensure-window` があれば認証 EXE に Windows の入力画面を依頼する。`owned-window` は本体を所有者とするダイアログへの対応を示す。旧版が稼働中なら今のセッションを使い、置き換えやログアウトは行わない。
+- `world-tags` は読み取り専用の `world-detail` がタグを返せることを示す。
+- 所有者は要求ごとに [接続元のプロセス ID](https://learn.microsoft.com/en-us/windows/win32/api/winbase/nf-winbase-getnamedpipeclientprocessid) と本体のウィンドウクラスから特定する。読み取り用の `vrcws-auth-session.exe` 経由では直接の親を確認する。WebView2 や IPC からウィンドウハンドルを受け取らず、前面のアプリや別の本体を推測で選ばない。CLI だけの起動では本体を所有者にしない。
+- パスワードと TOTP の各入力直前に所有者を再検証する。閉じられた場合は中止する。[Windows のモーダルダイアログ](https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-dialogboxindirectparamw)を本体側モニターの作業領域に配置し、入力中だけ本体の操作を止める。フォームの二重表示を避けるため、その間だけ本体側のフォームを隠す。配色は本体のウィンドウプロパティから読み取る。Windows のハイコントラスト時や配色が不明なときは標準コントロールを使う。
 
 ユーザー名またはメールアドレス、パスワード、TOTP はすべて常駐認証内の Windows の非表示入力欄で扱う。メイン画面の WebView2、起動引数、IPC、ファイルに資格情報を送らない。ワールド詳細を 1 件取得した後の待機は 1 秒、認証や所属の取得・変更後は 2 秒とする。429 で停止する。
 
