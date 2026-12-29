@@ -1,0 +1,216 @@
+package desktop
+
+import (
+	"context"
+	"fmt"
+	"path/filepath"
+	"time"
+
+	"github.com/hatolife/VRCWorldStorage/internal/authbroker"
+	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
+	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
+	"github.com/hatolife/VRCWorldStorage/internal/remote"
+)
+
+type broker interface {
+	remote.Client
+	Bind(context.Context, string, bool) error
+	Status(context.Context) (authbroker.Response, error)
+	Stop(context.Context) error
+	Close()
+}
+type connector func(context.Context) (broker, error)
+
+func connectBroker(ctx context.Context) (broker, error) { return authbroker.Connect(ctx) }
+
+type ImportSummary struct {
+	Worlds                            int
+	Shortcuts                         struct{ Added, AlreadyClassified int }
+	Icons, MissingImages, ImageErrors int
+}
+type ImageSummary struct {
+	Classified, Existing, Eligible, SkippedNonPublic, UnsupportedURL, Requests, Downloaded, NotFound, Deferred, RepairedIcons int
+}
+type officialResult struct {
+	Authenticated, Cancelled, SessionReused      bool
+	Groups, Favorites, WorldDetails, Unavailable int
+	Sync                                         officialsync.Result
+	Stopped                                      string
+}
+type SyncReview struct {
+	Changes     []Change `json:"changes"`
+	Warning     bool     `json:"warning"`
+	Count       int      `json:"count"`
+	Token       string   `json:"token"`
+	Favorites   int      `json:"favorites"`
+	Groups      int      `json:"groups"`
+	Unavailable int      `json:"unavailable"`
+	Reused      bool     `json:"reused"`
+}
+type RecoveryReview struct {
+	Recovery
+	Token    string   `json:"token"`
+	Rollback []Change `json:"rollback"`
+}
+
+func (s *Service) operations(ctx context.Context, q Request) (any, error) {
+	if s.offline && q.Action != "import" && q.Action != "recovery" && !(q.Action == "thumbnails" && q.Limit == 0) {
+		return nil, fmt.Errorf("オフライン試験では通信しません。")
+	}
+	switch q.Action {
+	case "session", "logout":
+		timeout := 4 * time.Second
+		if q.Action == "logout" {
+			timeout = 45 * time.Second
+		}
+		call, cancel := context.WithTimeout(ctx, timeout)
+		defer cancel()
+		c, err := s.connect(call)
+		if err != nil {
+			if q.Action == "session" {
+				return "disconnected", nil
+			}
+			return nil, fmt.Errorf("常駐認証に接続できません。別の処理が終わってから再確認してください。")
+		}
+		defer c.Close()
+		if q.Action == "logout" {
+			s.clear()
+			if err = c.Stop(call); err != nil {
+				return nil, fmt.Errorf("ログアウトの結果を確認できません。認証状態を確認してください。")
+			}
+			return true, nil
+		}
+		status, err := c.Status(call)
+		if err != nil {
+			return "disconnected", nil
+		}
+		return status.State, nil
+	case "import", "thumbnails", "official":
+		s.clear()
+		if err := s.checkPending(); err != nil {
+			return nil, err
+		}
+		if _, err := s.unchanged(q.Revision); err != nil {
+			return nil, err
+		}
+		switch q.Action {
+		case "import":
+			if q.Source != "vrcx" && q.Source != "vrcx0" {
+				return nil, fmt.Errorf("取り込み元を選んでください。")
+			}
+			var r ImportSummary
+			err := s.run(ctx, "prepare-local", []string{"--source", q.Source}, &r)
+			if err != nil && r.ImageErrors == 0 {
+				return nil, fmt.Errorf("取り込みに失敗しました。設定の DB パスとデータの状態を確認してください。%w", err)
+			}
+			if err != nil {
+				return nil, fmt.Errorf("一部の画像を読み込めませんでした。再読み込みで分類を確認してください。")
+			}
+			return r, nil
+		case "thumbnails":
+			var r ImageSummary
+			args := []string{}
+			if q.Limit != 0 {
+				if q.Limit < 1 || q.Limit > 400 {
+					return nil, fmt.Errorf("画像の取得上限は1〜400件です。")
+				}
+				args = []string{"--apply", "--limit", fmt.Sprint(q.Limit)}
+			}
+			if err := s.run(ctx, "fetch-thumbnails", args, &r); err != nil {
+				return nil, fmt.Errorf("画像の処理が停止しました。保存済み %d 件。詳細はログを確認してください。", r.Downloaded)
+			}
+			return r, nil
+		case "official":
+			var r officialResult
+			// This process is never allowed to apply changes. Confirmation of a fresh
+			// review happens separately, and does not rely on control of the child stdin.
+			err := s.run(ctx, "auth-session", []string{"--apply", "--read-only"}, &r)
+			if r.Cancelled {
+				return nil, fmt.Errorf("認証が中止されました。")
+			}
+			if err != nil || !r.Authenticated {
+				if r.Stopped != "" {
+					return nil, fmt.Errorf("公式の読み取りまたは比較を中止しました。%s", r.Stopped)
+				}
+				return nil, fmt.Errorf("VRChat の読み取りに失敗しました。常駐認証とログを確認してください。")
+			}
+			return s.review(r)
+		}
+	case "recovery":
+		s.clear()
+		j, err := officialsync.Pending(s.root)
+		if err != nil || j == nil {
+			return nil, fmt.Errorf("未完了の記録を確認できません。再読み込みしてください。")
+		}
+		token, err := nonce()
+		if err != nil {
+			return nil, err
+		}
+		s.recovery = j
+		s.recoveryToken = token
+		return RecoveryReview{Recovery{j.Next, len(j.Plan.Operations), j.Pending, j.Recovering, groupChanges(j.Plan.Remote, j.Plan.Desired)}, token, groupChanges(j.Expected, remote.Membership(j.Original))}, nil
+	case "sync", "resume", "rollback":
+		return s.applyOfficial(ctx, q)
+	}
+	return nil, fmt.Errorf("この操作は利用できません。")
+}
+
+func (s *Service) review(r officialResult) (SyncReview, error) {
+	var v SyncReview
+	p := r.Sync.PlanPath
+	if filepath.Dir(p) != filepath.Dir(officialsync.BaselinePath(s.root)) {
+		return v, fmt.Errorf("計画の保存先を確認できません。")
+	}
+	plan, err := officialsync.LoadPlan(p)
+	if err != nil {
+		return v, fmt.Errorf("保存された同期計画を読み取れません。")
+	}
+	if err = officialsync.VerifyLocalPlan(s.root, plan); err != nil {
+		return v, err
+	}
+	v = SyncReview{groupChanges(plan.Remote, plan.Desired), plan.Warning, len(plan.Operations), "", r.Favorites, r.Groups, r.Unavailable, r.SessionReused}
+	if officialsync.SmallPlan(plan) {
+		v.Token, err = nonce()
+		if err != nil {
+			return v, err
+		}
+		s.plan = &plan
+		s.planToken = v.Token
+	}
+	return v, nil
+}
+
+func (s *Service) applyOfficial(ctx context.Context, q Request) (any, error) {
+	plan, j := s.plan, s.recovery
+	account := ""
+	if q.Action == "sync" && q.Token != "" && s.planToken == q.Token && plan != nil {
+		account = plan.Remote.Account
+	} else if (q.Action == "resume" || q.Action == "rollback") && q.Token != "" && s.recoveryToken == q.Token && j != nil {
+		account = j.Original.Account
+	} else {
+		return nil, fmt.Errorf("確認済みの計画がありません。もう一度差分を確認してください。")
+	}
+	s.clear()
+	c, err := s.connect(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("常駐認証が必要です。認証の管理から接続してください。")
+	}
+	defer c.Close()
+	if err = c.Bind(ctx, account, true); err != nil {
+		return nil, fmt.Errorf("同期対象と同じアカウントで認証し直してください。")
+	}
+	report := func(msg string) {
+		s.log(diagnostic.Info, "sync: %s", msg)
+		s.progress("公式の所属と処理結果を照合しています")
+	}
+	var result officialsync.Execution
+	if q.Action == "sync" {
+		result, err = officialsync.Apply(ctx, s.root, c, *plan, true, report)
+	} else {
+		result, err = officialsync.Continue(ctx, s.root, c, *j, q.Action == "rollback", true, report)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("同期を停止しました。再読み込みして未完了の記録を確認してください。%w", err)
+	}
+	return result.Operations, nil
+}

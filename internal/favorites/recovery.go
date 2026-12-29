@@ -208,6 +208,10 @@ func Restore(root,which string,apply bool)(RestoreResult,error){
 func applyState(root string,current,target State,apply bool)(RestoreResult,error){return applyStateWithFault(root,current,target,apply,nil)}
 
 func applyStateWithFault(root string,current,target State,apply bool,afterRemove func()error)(RestoreResult,error){
+	return applyStateKeepingShortcuts(root,current,target,apply,afterRemove,false)
+}
+
+func applyStateKeepingShortcuts(root string,current,target State,apply bool,afterRemove func()error,keep bool)(RestoreResult,error){
 	r:=RestoreResult{RetainedDirectories:[]string{}}
 	if err:=validateState(target);err!=nil{return r,err}
 	r.Diff=Compare(current,target)
@@ -229,6 +233,8 @@ func applyStateWithFault(root string,current,target State,apply bool,afterRemove
 	for _,c:=range r.Diff.Changes{
 		if c.Before!=""{remove[c.Before]=old[c.Before]}
 		if c.After!=""{
+			// GUI の移動では手動編集された .url の追加フィールドも維持する。
+			if keep&&c.Before!=""{add[c.After]=old[c.Before];continue}
 			b,err:=shortcut(root,c.ID)
 			if err!=nil{return r,err}
 			add[c.After]=b

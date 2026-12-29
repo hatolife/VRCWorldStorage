@@ -1,0 +1,273 @@
+package desktop
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/hatolife/VRCWorldStorage/internal/app"
+	"github.com/hatolife/VRCWorldStorage/internal/archive"
+	"github.com/hatolife/VRCWorldStorage/internal/authbroker"
+	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
+	"github.com/hatolife/VRCWorldStorage/internal/remote"
+	"github.com/hatolife/VRCWorldStorage/internal/vrchatapi"
+	"github.com/hatolife/VRCWorldStorage/internal/vrcx"
+)
+
+const worldID = "wrld_00000000-0000-0000-0000-000000000001"
+
+func succeeds(t *testing.T, e error) {
+	t.Helper()
+	if e != nil {
+		t.Fatal(e)
+	}
+}
+
+func serviceForTest(t *testing.T) *Service {
+	t.Helper()
+	root := t.TempDir()
+	s, e := New(app.Context{Root: root}, root, nil, true)
+	succeeds(t, e)
+	return s
+}
+
+func call(t *testing.T, s *Service, q Request) any {
+	t.Helper()
+	r, e := s.execute(context.Background(), q)
+	succeeds(t, e)
+	return r
+}
+func rejected(t *testing.T, s *Service, q Request) {
+	t.Helper()
+	if _, e := s.execute(context.Background(), q); e == nil {
+		t.Fatal("accepted", q.Action)
+	}
+}
+
+func TestPersonalFile(t *testing.T) {
+	s := serviceForTest(t)
+	v := call(t, s, Request{Action: "library"}).(Library)
+	if len(v.Worlds) != 0 || v.Preferences.View != "grid" || v.PersonalRevision != "missing" || v.HasBaseline {
+		t.Fatal(v)
+	}
+	q := Request{Action: "preferences", Revision: "missing", Preferences: &Preferences{"list", "light", "author"}}
+	rev := call(t, s, q).(string)
+	rejected(t, s, q)
+	s.titles[worldID] = "saved"
+	q = Request{Action: "annotate", ID: worldID, Revision: rev, Note: &Annotation{true, "冬の記録\n<text>", []string{"朝", "森"}}}
+	call(t, s, q)
+	rejected(t, s, q)
+	b, rev, e := loadBook(s.root)
+	succeeds(t, e)
+	if !reflect.DeepEqual(*q.Note, b.Worlds[worldID]) || b.Preferences.Theme != "light" {
+		t.Fatal("lost settings")
+	}
+	q.Revision = rev
+	for _, invalid := range []Annotation{{Tags: []string{"a", "A"}}, {Tags: []string{" "}}, {Memo: strings.Repeat("字", 8001)}} {
+		q.Note = &invalid
+		rejected(t, s, q)
+	}
+	file := filepath.Join(s.root, "data", "personal.json")
+	original := []byte(`{"schemaVersion":1,"unrecognized":true}`)
+	succeeds(t, os.WriteFile(file, original, 0600))
+	rejected(t, s, q)
+	after, e := os.ReadFile(file)
+	succeeds(t, e)
+	if string(after) != string(original) {
+		t.Fatal("overwrote unknown data")
+	}
+	v = call(t, s, Request{Action: "library"}).(Library)
+	if len(v.Notices) == 0 || v.PersonalRevision != "" {
+		t.Fatal("missing warning")
+	}
+}
+
+func TestBridgeValidation(t *testing.T) {
+	s := serviceForTest(t)
+	for _, msg := range []string{`{}`, `{"seq":1,"action":"library","password":"bad"}`, `{"seq":1,"action":"library"}{}`, `{"seq":1,"action":"unknown"}`, `{"seq":1,"action":"sync"}`} {
+		if s.Handle(context.Background(), msg).Error == "" {
+			t.Fatal("accepted invalid request")
+		}
+	}
+	r := s.Handle(context.Background(), `{"seq":20,"action":"library"}`)
+	if r.Seq != 20 || r.Error != "" {
+		t.Fatal(r)
+	}
+	v := r.Result.(Library)
+	var opened []string
+	s.Open = func(p string) error { opened = append(opened, p); return nil }
+	rejected(t, s, Request{Action: "open", Source: "url", ID: "https://example.invalid/"})
+	rejected(t, s, Request{Action: "open", Source: "folder", Destination: "../../", Revision: v.Revision})
+	rejected(t, s, Request{Action: "import", Source: "..", Revision: v.Revision})
+	rejected(t, s, Request{Action: "official", Revision: v.Revision})
+	rejected(t, s, Request{Action: "thumbnails", Revision: v.Revision, Limit: 2})
+	s.mu.Lock()
+	if s.Handle(context.Background(), `{"seq":2,"action":"library"}`).Error == "" {
+		t.Error("concurrent action")
+	}
+	s.mu.Unlock()
+	if len(opened) != 0 {
+		t.Fatal("opened unexpected target")
+	}
+	call(t, s, Request{Action: "open", Source: "favorites"})
+	if opened[0] != filepath.Join(s.root, "favorites") {
+		t.Fatal("wrong folder")
+	}
+}
+
+type fakeBroker struct {
+	state   remote.State
+	writes  int
+	allowed bool
+	fail    bool
+}
+
+func (f *fakeBroker) Read(context.Context) (remote.State, error) {
+	return remote.Normalize(f.state), nil
+}
+func (f *fakeBroker) World(_ context.Context, id string) (remote.World, error) {
+	return remote.World{ID: id, Name: "saved"}, nil
+}
+func (f *fakeBroker) Bind(_ context.Context, a string, w bool) error {
+	if a != f.state.Account {
+		return errors.New("account")
+	}
+	f.allowed = w
+	return nil
+}
+func (f *fakeBroker) Status(context.Context) (authbroker.Response, error) {
+	return authbroker.Response{State: "authenticated"}, nil
+}
+func (f *fakeBroker) Stop(context.Context) error { return fmt.Errorf("unexpected logout") }
+func (f *fakeBroker) Close()                     {}
+func (f *fakeBroker) Add(_ context.Context, id, g string) (remote.Favorite, error) {
+	if !f.allowed || id != worldID || len(f.state.Favorites) != 0 {
+		return remote.Favorite{}, fmt.Errorf("invalid add")
+	}
+	if f.fail {
+		return remote.Favorite{}, remote.StatusError{Code: 429}
+	}
+	f.writes++
+	r := remote.Favorite{ID: "fvrt_00000000-0000-0000-0000-000000000009", World: id, Group: g}
+	f.state.Favorites = append(f.state.Favorites, r)
+	return r, nil
+}
+func (f *fakeBroker) Delete(_ context.Context, id string) error {
+	if !f.allowed || len(f.state.Favorites) != 1 || f.state.Favorites[0].ID != id {
+		return fmt.Errorf("invalid delete")
+	}
+	f.writes++
+	f.state.Favorites = []remote.Favorite{}
+	return nil
+}
+
+func fakeService(t *testing.T) (*Service, *fakeBroker) {
+	s := serviceForTest(t)
+	s.offline = false
+	b := &fakeBroker{state: remote.State{
+		Account: "usr_00000000-0000-0000-0000-000000000001", Complete: true,
+		Groups:    []remote.Group{{Type: "world", Name: "worlds1", Capacity: 100}, {Type: "world", Name: "worlds2", Capacity: 100}},
+		Favorites: []remote.Favorite{{ID: "fvrt_00000000-0000-0000-0000-000000000001", World: worldID, Group: "world:worlds1"}},
+	}}
+	s.connect = func(context.Context) (broker, error) { return b, nil }
+	count := 0
+	s.run = func(ctx context.Context, tool string, args []string, dest any) error {
+		if tool != "auth-session" || !reflect.DeepEqual(args, []string{"--apply", "--read-only"}) {
+			t.Fatalf("unapproved tool %s %v", tool, args)
+		}
+		count++
+		name := "星と海"
+		snap := vrchatapi.Snapshot{State: b.state, Worlds: map[string]vrcx.World{worldID: {CacheFound: true, Name: &name}}, Unavailable: []string{}}
+		dir, e := vrchatapi.SaveSnapshot(s.root, fmt.Sprintf("f%d", count), snap)
+		succeeds(t, e)
+		_, e = archive.Import(ctx, s.root, dir, nil)
+		succeeds(t, e)
+		plan, e := officialsync.Prepare(ctx, s.root, dir, nil)
+		succeeds(t, e)
+		*dest.(*officialResult) = officialResult{Authenticated: true, Groups: 2, Favorites: 1, Sync: plan}
+		return nil
+	}
+	return s, b
+}
+
+func TestOfficialReviewAndRecovery(t *testing.T) {
+	for _, mode := range []string{"complete", "interrupted", "stale"} {
+		t.Run(mode, func(t *testing.T) {
+			s, b := fakeService(t)
+			refresh := func() Library { return call(t, s, Request{Action: "library"}).(Library) }
+			v := refresh()
+			first := call(t, s, Request{Action: "official", Revision: v.Revision}).(SyncReview)
+			if first.Token != "" || len(first.Changes) != 0 {
+				t.Fatal(first)
+			}
+			v = refresh()
+			raw, _ := json.Marshal(v)
+			if strings.Contains(string(raw), "usr_") || strings.Contains(string(raw), "fvrt_") || len(v.Worlds) != 1 || !v.HasBaseline {
+				t.Fatal("bad library")
+			}
+			dest := ""
+			for _, f := range v.Folders {
+				if f.Group == "world:worlds2" {
+					dest = f.Path
+				}
+			}
+			if dest == "" {
+				t.Fatal("missing group")
+			}
+			q := Request{Action: "move", Revision: v.Revision, Destination: dest, IDs: []string{worldID}}
+			preview := call(t, s, q).(Preview)
+			if len(preview.Changes) != 1 || !preview.Official {
+				t.Fatal(preview)
+			}
+			rejected(t, s, Request{Action: "applyEdit", Token: "invalid"})
+			call(t, s, Request{Action: "applyEdit", Token: preview.Token})
+			rejected(t, s, Request{Action: "applyEdit", Token: preview.Token})
+			rejected(t, s, q)
+			v = refresh()
+			if len(v.Changes) != 1 || v.Changes[0].To != "world:worlds2" {
+				t.Fatal(v.Changes)
+			}
+			plan := call(t, s, Request{Action: "official", Revision: v.Revision}).(SyncReview)
+			if plan.Count != 2 || plan.Token == "" || len(plan.Changes) != 1 || b.writes != 0 {
+				t.Fatal("preview wrote data")
+			}
+			rejected(t, s, Request{Action: "sync", Token: preview.Token})
+			apply := Request{Action: "sync", Token: plan.Token}
+			if mode == "stale" {
+				refresh()
+				rejected(t, s, apply)
+				if b.writes != 0 {
+					t.Fatal("unexpected write")
+				}
+				return
+			}
+			if mode == "interrupted" {
+				b.fail = true
+				rejected(t, s, apply)
+				v = refresh()
+				if v.Pending == nil {
+					t.Fatal("no pending journal")
+				}
+				rejected(t, s, Request{Action: "move", IDs: []string{worldID}, Destination: "Local", Revision: v.Revision})
+				b.fail = false
+				review := call(t, s, Request{Action: "recovery"}).(RecoveryReview)
+				call(t, s, Request{Action: "rollback", Token: review.Token})
+				if refresh().Pending != nil || remote.Membership(b.state)[worldID] != "world:worlds1" {
+					t.Fatal("rollback failed")
+				}
+				return
+			}
+			call(t, s, apply)
+			rejected(t, s, apply)
+			if b.writes != 2 || len(refresh().Changes) != 0 || remote.Membership(b.state)[worldID] != "world:worlds2" {
+				t.Fatal("sync was not applied exactly once")
+			}
+		})
+	}
+}
