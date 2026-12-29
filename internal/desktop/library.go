@@ -39,6 +39,7 @@ type World struct {
 	CanFetch     bool     `json:"canFetch"`
 	ImageMissing bool     `json:"imageMissing"`
 	WorldTags    []string `json:"worldTags"`
+	NeedsTags    bool     `json:"needsTags"`
 	Annotation
 }
 type Folder struct {
@@ -111,21 +112,12 @@ func displayWorld(root string, w archive.World, folder string, a Annotation) Wor
 		v.ImageMissing = thumbnails.PreviouslyMissing(root, w.ID, url)
 	}
 	v.WorldTags = []string{}
+	v.NeedsTags = folder != "" && archive.NeedsTags(w)
 	v.FirstSeen = w.FirstSeen.Format(time.RFC3339)
 	v.Added = nonempty(str(w.FavoritedAt), str(w.LastKnownFavoritedAt))
 	if w.Latest != nil {
 		i := w.Latest.Info
-		if i.Tags != nil {
-			seen := map[string]bool{}
-			for _, raw := range *i.Tags {
-				tag := strings.TrimSpace(strings.TrimPrefix(raw, "author_tag_"))
-				key := strings.ToLower(tag)
-				if tag != "" && !seen[key] {
-					v.WorldTags = append(v.WorldTags, tag)
-					seen[key] = true
-				}
-			}
-		}
+		v.WorldTags = displayTags(i.Tags)
 		v.Name = nonempty(str(i.Name), w.ID)
 		v.Author = str(i.AuthorName)
 		v.Description = str(i.Description)

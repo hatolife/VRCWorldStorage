@@ -67,16 +67,17 @@ type Service struct {
 	recovery      *syncplan.Journal
 	recoveryToken string
 	// Only the native shell supplies these capabilities.
-	Open          func(string) error
-	Progress      func(string)
-	ImageProgress func(thumbnails.Progress)
-	run           toolRunner
-	connect       connector
-	start         connector
-	fetch         func(context.Context, string, thumbnails.Options) (thumbnails.Result, error)
-	imageMu       sync.Mutex
-	cancelImages  context.CancelFunc
-	offline       bool
+	Open           func(string) error
+	Progress       func(string)
+	ImageProgress  func(thumbnails.Progress)
+	TagProgress    func(TagProgress)
+	run            toolRunner
+	connect        connector
+	start          connector
+	fetch          func(context.Context, string, thumbnails.Options) (thumbnails.Result, error)
+	downloadMu     sync.Mutex
+	cancelDownload context.CancelFunc
+	offline        bool
 }
 
 func New(c app.Context, bin string, l *diagnostic.Logger, offline bool) (*Service, error) {
@@ -123,22 +124,22 @@ func (s *Service) Handle(ctx context.Context, input string) (out Response) {
 		return Response{Seq: q.Seq, Error: "画面からの要求を確認できません。"}
 	}
 	out.Seq = q.Seq
-	// A stop request can only cancel the active public image operation.
-	if q.Action == "cancelImages" {
-		s.imageMu.Lock()
-		defer s.imageMu.Unlock()
-		if s.cancelImages != nil {
-			s.cancelImages()
+	// A stop request can only cancel the active image or world tag download.
+	if q.Action == "cancelDownload" {
+		s.downloadMu.Lock()
+		defer s.downloadMu.Unlock()
+		if s.cancelDownload != nil {
+			s.cancelDownload()
 			out.Result = true
 		} else {
 			out.Result = false
 		}
 		return
 	}
-	// A public download may last minutes. Navigation and personal notes do
+	// A download may last minutes. Navigation and personal notes do
 	// not change classification or a download selection. Serialize edits
 	// to the personal file using updateBook's own lock and revision check.
-	shared := q.Action == "thumbnails" || q.Action == "preferences" || q.Action == "annotate" || q.Action == "open"
+	shared := q.Action == "thumbnails" || q.Action == "worldTags" || q.Action == "preferences" || q.Action == "annotate" || q.Action == "open"
 	if shared && s.mu.TryRLock() {
 		defer s.mu.RUnlock()
 	} else if !shared && s.mu.TryLock() {
@@ -228,7 +229,7 @@ func (s *Service) execute(ctx context.Context, q Request) (any, error) {
 		return favorites.ListBackups(s.root)
 	case "open":
 		return true, s.open(q)
-	case "import", "thumbnails", "official", "sync", "recovery", "resume", "rollback", "session", "login", "logout":
+	case "import", "thumbnails", "worldTags", "official", "sync", "recovery", "resume", "rollback", "session", "login", "logout":
 		return s.operations(ctx, q)
 	default:
 		return nil, fmt.Errorf("未対応の操作です。")

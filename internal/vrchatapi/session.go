@@ -56,7 +56,11 @@ func(s *Session) request(ctx context.Context,method,path string,input []byte,bas
 	if basicUser!=""{req.SetBasicAuth(encodeCredential(basicUser),encodeCredential(basicPassword))}
 	start:=time.Now()
 	resp,err:=s.client.Do(req)
-	defer func(){s.next=time.Now().Add(s.interval)}()
+	// Only individual world reads use the shorter interval. Keep the usual
+	// pause after authentication, membership requests and mutations.
+	pause:=s.interval
+	if method==http.MethodGet && strings.HasPrefix(path,"/worlds/wrld_") && pause>time.Second {pause=time.Second}
+	defer func(){s.next=time.Now().Add(pause)}()
 	if err!=nil{s.flow.State=AuthFailed;return 0,nil,fmt.Errorf("API との通信に失敗しました。")}
 	defer resp.Body.Close()
 	if s.Report!=nil{s.Report(fmt.Sprintf("%s status=%d elapsed=%s",method,resp.StatusCode,time.Since(start)))}

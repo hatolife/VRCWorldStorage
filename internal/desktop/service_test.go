@@ -188,7 +188,7 @@ func TestStopActiveImageRequest(t *testing.T) {
 			t.Fatal("concurrent operation allowed", r)
 		}
 	}
-	const stop = `{"seq":2,"action":"cancelImages"}`
+	const stop = `{"seq":2,"action":"cancelDownload"}`
 	if s.Handle(ctx, stop).Result != true {
 		t.Fatal("stop request ignored")
 	}
@@ -200,12 +200,19 @@ func TestStopActiveImageRequest(t *testing.T) {
 }
 
 type fakeBroker struct {
+	detail  func(context.Context, string) (vrcx.World, bool, error)
 	state   remote.State
 	writes  int
 	allowed bool
 	fail    bool
 }
 
+func (f *fakeBroker) ReadWorld(ctx context.Context, id string) (vrcx.World, bool, error) {
+	if f.detail == nil {
+		return vrcx.World{}, false, fmt.Errorf("unexpected detail")
+	}
+	return f.detail(ctx, id)
+}
 func (f *fakeBroker) Read(context.Context) (remote.State, error) {
 	return remote.Normalize(f.state), nil
 }
@@ -220,7 +227,7 @@ func (f *fakeBroker) Bind(_ context.Context, a string, w bool) error {
 	return nil
 }
 func (f *fakeBroker) Status(context.Context) (authbroker.Response, error) {
-	return authbroker.Response{State: "authenticated"}, nil
+	return authbroker.Response{State: "authenticated", Capabilities: []string{"world-tags"}}, nil
 }
 func (f *fakeBroker) Ensure(ctx context.Context) (authbroker.Response, error) { return f.Status(ctx) }
 func (f *fakeBroker) Stop(context.Context) error                              { return fmt.Errorf("unexpected logout") }

@@ -239,7 +239,11 @@ func importExport(ctx context.Context,root string,m raw.Manifest,e vrcx.Export,r
 				if info.CreatedAt!=nil{w.LatestFieldSources["createdAt"]=prov}
 				if info.UpdatedAt!=nil{w.LatestFieldSources["updatedAt"]=prov}
 				if info.Version!=nil{w.LatestFieldSources["version"]=prov}
-				if info.Tags!=nil{w.LatestFieldSources["tags"]=prov}
+				if info.Tags!=nil {
+					if previous,ok:=w.LatestFieldSources["tags"];ok&&!m.AcquiredAt.After(previous.AcquiredAt){
+						info.Tags=nil
+					}else{w.LatestFieldSources["tags"]=prov}
+				}
 				if w.Latest!=nil{info=merge(w.Latest.Info,info)}
 				w.Latest=&Observation{info,prov}
 			}

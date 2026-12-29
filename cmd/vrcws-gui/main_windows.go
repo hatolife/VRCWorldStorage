@@ -131,6 +131,7 @@ func start(smoke bool) error {
 	}
 	api.Progress = func(text string) { h.send(map[string]string{"progress": text}) }
 	api.ImageProgress = func(p thumbnails.Progress) { h.send(map[string]thumbnails.Progress{"imageProgress": p}) }
+	api.TagProgress = func(p desktop.TagProgress) { h.send(map[string]desktop.TagProgress{"tagProgress": p}) }
 	w.Embed(h.hwnd)
 	if smoke {
 		w.Init("window.vrcwsSmoke=true")

@@ -90,10 +90,10 @@ func(s *Server)serveConn(ctx context.Context,c net.Conn)(stop bool){
 		switch q.Operation{
 		case "hello":
 			hello=true
-			r.Capabilities=[]string{"ensure","status","capture","world-detail","bind","read","world","add","delete","stop"}
+			r.Capabilities=[]string{"ensure","status","capture","world-detail","world-tags","bind","read","world","add","delete","stop"}
 			if s.EnsureWindow!=nil{r.Capabilities=append(r.Capabilities,"ensure-window")}
 		case "status":
-			if s.EnsureWindow!=nil{r.Capabilities=[]string{"ensure-window"}}
+			r.Capabilities=[]string{"world-tags"};if s.EnsureWindow!=nil{r.Capabilities=append(r.Capabilities,"ensure-window")}
 		case "ensure","ensure-window":
 			bound=nil
 			writeAllowed=false

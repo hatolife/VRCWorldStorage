@@ -12,10 +12,12 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
 	"github.com/hatolife/VRCWorldStorage/internal/remote"
 	"github.com/hatolife/VRCWorldStorage/internal/thumbnails"
+	"github.com/hatolife/VRCWorldStorage/internal/vrcx"
 )
 
 type broker interface {
 	remote.Client
+	ReadWorld(context.Context, string) (vrcx.World, bool, error)
 	Bind(context.Context, string, bool) error
 	Status(context.Context) (authbroker.Response, error)
 	Ensure(context.Context) (authbroker.Response, error)
@@ -118,31 +120,31 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 			return LoginStatus{State: "disconnected"}, nil
 		}
 		return LoginStatus{State: status.State, Window: status.SupportsWindow()}, nil
-	case "import", "thumbnails", "official":
-		if q.Action == "thumbnails" {
+	case "import", "thumbnails", "worldTags", "official":
+		if q.Action == "thumbnails" || q.Action == "worldTags" {
 			if q.Limit < 1 || q.Limit > 400 || q.Limit != len(q.IDs) {
-				return nil, fmt.Errorf("画像の取得対象は1〜400件です。")
+				return nil, fmt.Errorf("取得対象は1〜400件です。")
 			}
 			seen := map[string]bool{}
 			for _, id := range q.IDs {
 				if _, ok := s.titles[id]; !ok || seen[id] {
-					return nil, fmt.Errorf("画像を取得するワールドをもう一度選んでください。")
+					return nil, fmt.Errorf("取得するワールドをもう一度選んでください。")
 				}
 				seen[id] = true
 			}
-			s.imageMu.Lock()
-			if s.cancelImages != nil {
-				s.imageMu.Unlock()
-				return nil, fmt.Errorf("すでに画像の取得中です。")
+			s.downloadMu.Lock()
+			if s.cancelDownload != nil {
+				s.downloadMu.Unlock()
+				return nil, fmt.Errorf("すでに画像かタグを取得中です。")
 			}
 			var cancel context.CancelFunc
 			ctx, cancel = context.WithCancel(ctx)
-			s.cancelImages = cancel
-			s.imageMu.Unlock()
+			s.cancelDownload = cancel
+			s.downloadMu.Unlock()
 			defer func() {
-				s.imageMu.Lock()
-				s.cancelImages = nil
-				s.imageMu.Unlock()
+				s.downloadMu.Lock()
+				s.cancelDownload = nil
+				s.downloadMu.Unlock()
 				cancel()
 			}()
 		} else {
@@ -151,10 +153,13 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 		if err := s.checkPending(); err != nil {
 			return nil, err
 		}
-		if _, err := s.unchanged(q.Revision); err != nil {
+		state, err := s.unchanged(q.Revision)
+		if err != nil {
 			return nil, err
 		}
 		switch q.Action {
+		case "worldTags":
+			return s.fetchTags(ctx, q.IDs, state)
 		case "import":
 			if q.Source != "vrcx" && q.Source != "vrcx0" {
 				return nil, fmt.Errorf("取り込み元を選んでください。")

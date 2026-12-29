@@ -16,7 +16,7 @@ import (
 	"time"
 )
 
-var sourcePattern = regexp.MustCompile(`^(vrcx|vrcx0|vrchat|vrchat-mock)$`)
+var sourcePattern = regexp.MustCompile(`^(vrcx|vrcx0|vrchat|vrchat-mock|vrchat-tags)$`)
 var idPattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$`)
 var reserved = regexp.MustCompile(`(?i)^(CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$`)
 var filePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}\.json$`)
@@ -44,7 +44,11 @@ func hash(data []byte) string {
 
 // 原本の識別子と対象範囲を検証する。
 func validate(m Manifest) error {
-	if m.SchemaVersion != 1 || !sourcePattern.MatchString(m.Source) || !idPattern.MatchString(m.SnapshotID) || reserved.MatchString(m.SnapshotID) || m.AcquiredAt.IsZero() || m.Scope != "favorites" || !m.Complete || len(m.Files) == 0 {
+	scope := "favorites"
+	if m.Source == "vrchat-tags" {
+		scope = "world-tags"
+	}
+	if m.SchemaVersion != 1 || !sourcePattern.MatchString(m.Source) || !idPattern.MatchString(m.SnapshotID) || reserved.MatchString(m.SnapshotID) || m.AcquiredAt.IsZero() || m.Scope != scope || !m.Complete || len(m.Files) == 0 {
 		return fmt.Errorf("invalid or incomplete manifest")
 	}
 	seen := map[string]bool{}

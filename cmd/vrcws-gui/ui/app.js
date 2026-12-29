@@ -42,6 +42,7 @@ function rpc(action,fields={}) {
 }
 window.receiveDesktop = r => {
   if(r.imageProgress){onImageProgress(r.imageProgress);return}
+  if(r.tagProgress){onTagProgress(r.tagProgress);return}
   if (r.progress) {
     const status=$('#progressText')
     if(status&&!status.dataset.stopping) status.textContent=r.progress
@@ -170,6 +171,10 @@ function setTheme(){
   document.documentElement.dataset.theme=db.preferences.theme==='system'?(lightMode.matches?'light':'dark'):db.preferences.theme
 }
 lightMode.addEventListener('change',()=>{if(db)setTheme()})
+function indexWorld(w){
+ w.search=fold([w.name,w.author,w.description,w.id,w.memo,...w.tags,...w.worldTags,trail(w.folder)].join('\n'))
+ w.firstTag=[...w.worldTags,...w.tags].sort(collator.compare)[0]||''
+}
 async function reload({preserve=true}={}){
   const scroll=preserve?($('#scroll')?.scrollTop||0):0
   const sideScroll=preserve?($('#tree')?.scrollTop||0):0
@@ -188,7 +193,7 @@ async function reload({preserve=true}={}){
     if(w.pinned)count('pinned')
     if(!w.folder)count('unassigned')
     else w.folder.split('/').forEach((_,i,p)=>count(p.slice(0,i+1).join('/')))
-    w.search=fold([w.name,w.author,w.description,w.id,w.memo,...w.tags,...w.worldTags,trail(w.folder)].join('\n'))
+    indexWorld(w)
   }
   if(!areas[area]&&!byPath.has(area))area='all'
   if(!byID.has(selected))selected=''
@@ -290,7 +295,7 @@ function query(){
  const stamp=w=>Date.parse(w.added)||Date.parse(w.firstSeen)||0
  const recent=(a,b)=>stamp(b)-stamp(a)||compare(a,b)
  const folder=w=>w.folder.startsWith('VRChat/')?'0'+w.folder:w.folder?'1'+w.folder:'2'
- const firstTag=w=>[...w.worldTags,...w.tags].sort(collator.compare)[0]||''
+ const firstTag=w=>w.firstTag
  const sorting={folder:(a,b)=>collator.compare(folder(a),folder(b))||compare(a,b),
  tag:(a,b)=>Number(!firstTag(a))-Number(!firstTag(b))||collator.compare(firstTag(a),firstTag(b))||compare(a,b),recent,oldest:(a,b)=>stamp(a)-stamp(b)||compare(a,b),name:compare,author:(a,b)=>collator.compare(a.author||'〜',b.author||'〜')||compare(a,b),updated:(a,b)=>(Date.parse(b.updated)||0)-(Date.parse(a.updated)||0)||compare(a,b),pinned:(a,b)=>Number(b.pinned)-Number(a.pinned)||recent(a,b)}
  visible=db.worlds.filter(w=>{
@@ -509,7 +514,7 @@ async function annotate(w,patch){
  db.personalRevision=await rpc('annotate',{revision:db.personalRevision,id:w.id,note})
  Object.assign(w,note)
  folderCounts.set('pinned',db.worlds.filter(item=>item.pinned).length)
- w.search=fold([w.name,w.author,w.description,w.id,w.memo,...w.tags,...w.worldTags,trail(w.folder)].join('\n'))
+ indexWorld(w)
  if(tag&&!db.worlds.some(w=>w.tags.includes(tag)))tag=''
  refreshNav();draw()
 }
@@ -532,10 +537,13 @@ function classify(){
   for(const w of scope)for(const value of new Set(values(w)))items.set(value,(items.get(value)||0)+1)
   catalogs[key]=[...items].sort((a,b)=>b[1]-a[1]||collator.compare(a[0],b[0]))
  }
- let mode=catalogs.world.length?'world':catalogs.personal.length?'personal':'text'
+ const missing=scope.filter(w=>w.needsTags)
+ let mode=catalogs.world.length||missing.length?'world':catalogs.personal.length?'personal':'text'
  let result=[],exact=false
  dialog('条件で分類',`<p class="subtitle">表示中の ${number(scope.length)} 件から抽出します。移動先には既存のフォルダーか、新しいローカルフォルダーを選べます。</p>
  <div class="match-mode" role="group" aria-label="分類条件">${Object.entries(choices).map(([k,v])=>`<button type="button" data-mode="${k}">${v}</button>`).join('')}</div>
+ ${missing.length?`<div id="missingTags" class="row"><small>公開ワールドのタグ未取得　${number(missing.length)} 件</small>
+ <button type="button" class="text-button" id="getTags">${icon('import',15)}ワールドタグを取得</button></div>`:''}
  <label class="field"><span id="matchTitle"></span><input id="matchWord" type="search" autocomplete="off" maxlength="200" autofocus></label>
  <div id="suggestions" class="chips"></div>
  <div id="matchPreview" aria-live="polite"></div>`,
@@ -566,6 +574,7 @@ function classify(){
  }
  function setMode(key){
   mode=key
+  if(missing.length)$('#missingTags').hidden=key!=='world'
   exact=false
   input.value=''
   for(const b of modal.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',b.dataset.mode===key)
@@ -580,6 +589,7 @@ function classify(){
   if(item){input.value=item.dataset.value;exact=true;renderResults()}
  })
  input.addEventListener('input',()=>{exact=false;renderResults()})
+ $('#getTags')?.addEventListener('click',()=>tagOptions(missing))
  show.addEventListener('click',()=>{
   if(!result.length)return
   refinement={ids:new Set(result.map(w=>w.id)),label:choices[mode]+'「'+input.value.trim()+'」'}
@@ -724,7 +734,7 @@ function importFrom(key){
  })
  modal.dataset.progress='ローカルのお気に入りを取り込んでいます'
 }
-const imageConflicts=new Set(['newFolder','removeFolder','move','detach','restore','history','backup','compare','classify','refresh','source','import','images','imageOne','sync','official','session','settings','logout'])
+const downloadConflicts=new Set(['newFolder','removeFolder','move','detach','restore','history','backup','compare','classify','refresh','source','import','images','imageOne','sync','official','session','settings','logout'])
 const inArea=key=>db.worlds.filter(w=>w.folder===key||w.folder.startsWith(key+'/'))
 const available=worlds=>worlds.filter(w=>w.canFetch&&!w.image)
 const fresh=worlds=>available(worlds).filter(w=>!w.imageMissing)
@@ -795,18 +805,43 @@ function images(id='',choice=''){
   count.addEventListener('input',estimate)
  }
 }
-function beginDownload(worlds){
+function tagOptions(worlds,scope=picked.size&&worlds.some(w=>picked.has(w.id))?'selected':'visible'){
+ const selection=worlds.filter(w=>picked.has(w.id))
+ const targets=scope==='selected'?selection:worlds
+ const limit=Math.min(400,targets.length)
+ dialog('ワールドタグを取得',`<p>タグが未取得の公開ワールドを対象にします。VRChat にログインして対象のワールド ID を送信し、タグをこの PC に保存します。お気に入りや分類は変更しません。</p>
+ ${selection.length?`<label class="field">取得範囲<select name="tagScope">
+ ${option('selected','選択中 ・ '+number(selection.length)+' 件',scope)}
+ ${option('visible','表示中 ・ '+number(worlds.length)+' 件',scope)}
+ </select></label>`:`<p>表示中の取得候補　${number(worlds.length)} 件</p>`}
+ <label class="field">今回の取得件数<input name="limit" type="number" min="1" max="${limit}" value="${limit}" required>
+ <small>一覧の順に 1 秒に 1 件程度、1 回 400 件まで。途中で中止できます。</small></label>
+ ${hint('本人利用向けの試験機能です。利用条件を確認し、必要な場合は別画面でログインしてください。')}`,
+ '取得する',form=>{
+  const count=Number(form.get('limit'))
+  if(!Number.isInteger(count)||count<1||count>limit)throw Error('取得件数を確認してください。')
+  closeDialog()
+  beginDownload(targets.slice(0,count),'worldTags')
+ },{left:button('session','ログイン管理','account','compact')})
+ modal.querySelector('[name=tagScope]')?.addEventListener('change',e=>tagOptions(worlds,e.target.value))
+}
+function beginDownload(worlds,kind='thumbnails'){
  if(downloading||!worlds.length)return
  if(!db.revision||db.pending){toast('フォルダーと途中の反映を確認してください。',true);return}
  const ids=worlds.map(w=>w.id)
- downloading={ids:new Set(ids),stopping:false}
+ const tags=kind==='worldTags',label=tags?'タグ':'画像'
+ downloading={kind,ids:new Set(ids),stopping:false}
  const bar=$('#download')
  bar.hidden=false
- bar.innerHTML=`${icon('photo',17)}<strong id="downloadLabel" role="status">画像の準備中　${ids.length} 件</strong>
+ bar.innerHTML=`${icon(tags?'tag':'photo',17)}<strong id="downloadLabel" role="status">${tags?'タグ取得の準備中・必要に応じてログイン':'画像の準備中'}　${ids.length} 件</strong>
  <progress value="0" max="${ids.length}" aria-label="取得の進捗"></progress>
- ${button('cancelImages','画像の取得を中止','','compact')}`
+ ${button('cancelDownload',label+'の取得を中止','','compact')}`
  imageStatus()
- rpc('thumbnails',{revision:db.revision,ids,limit:ids.length}).then(r=>{
+ rpc(kind,{revision:db.revision,ids,limit:ids.length}).then(r=>{
+   if(tags){
+    toast((r.cancelled?'取得を中止しました。':'')+'タグ情報を '+number(r.saved)+' 件保存しました。'+(r.skipped?'取得対象外 '+number(r.skipped)+' 件。':'')+'「条件で分類」から確認できます。')
+    return
+   }
    const msg=r.Cancelled?'取得を中止しました。':''
    const skipped=r.NotFound>0?'　取得先なし '+number(r.NotFound)+' 件':''
    toast(msg+'画像を '+number(r.Downloaded)+' 件保存しました。'+skipped)
@@ -814,10 +849,11 @@ function beginDownload(worlds){
    downloading=null
    bar.hidden=true
    bar.innerHTML=''
-   imageStatus()
+   if(tags)draw()
+   else imageStatus()
  })
 }
-async function cancelImages(){
+async function cancelDownload(){
  if(!downloading||downloading.stopping)return
  const task=downloading
  task.stopping=true
@@ -825,15 +861,29 @@ async function cancelImages(){
  stop.disabled=true
  $('#downloadLabel').textContent='取得を中止しています'
  try{
-  if(!await rpc('cancelImages')&&downloading===task){
+  if(!await rpc('cancelDownload')&&downloading===task){
    task.stopping=false
    stop.disabled=false
-   $('#downloadLabel').textContent='画像を確認しています'
+   $('#downloadLabel').textContent='取得状況を確認しています'
   }
  }catch(e){task.stopping=false;stop.disabled=false;showError(e)}
 }
+function onTagProgress(p){
+ if(downloading?.kind!=='worldTags')return
+ if(!downloading.stopping){
+  $('#downloadLabel').textContent=`タグを取得中　${p.current} / ${p.total}　保存 ${p.saved} 件`
+  $('#download progress').value=p.current
+ }
+ if(!p.savedId||!downloading.ids.has(p.savedId))return
+ const w=byID.get(p.savedId)
+ if(!w)return
+ w.worldTags=p.tags||[]
+ w.needsTags=false
+ indexWorld(w)
+ if(selected===w.id)detail()
+}
 function onImageProgress(p){
- if(!downloading)return
+ if(downloading?.kind!=='thumbnails')return
  if(!downloading.stopping){
   $('#downloadLabel').textContent=`画像を取得中　${p.current} / ${p.total}　保存 ${p.downloaded} 件`
   const meter=$('#download progress')
@@ -1070,7 +1120,7 @@ const actions={
  settings:()=>settings(),
  images:()=>run('保存画像を調べています',images),
  imageOne:()=>run('保存画像を調べています',()=>images(selected)),
- cancelImages,
+ cancelDownload,
  closeDialog:dismiss,
  keepEditing:()=>{$('#discard').hidden=true},
  discard:closeDialog,
@@ -1081,7 +1131,7 @@ document.addEventListener('click',async e=>{
  if(!b||busy||b.disabled)return
  const action=b.dataset.action
  if(action!=='folderMenu')hideFolderMenu(true)
- if(downloading&&imageConflicts.has(action)){toast('画像の取得後に操作できます。先に取得を中止することもできます。');return}
+ if(downloading&&downloadConflicts.has(action)){toast('取得の完了後に操作できます。先に取得を中止することもできます。');return}
  if(dirty&&action==='session'){showError(Error('設定を保存するか、編集を終了してください。'));return}
  try{
   await actions[action]?.(b,b.closest('[data-id]')?.dataset.id||selected,e)
@@ -1098,7 +1148,7 @@ document.addEventListener('change',e=>{
 document.addEventListener('keydown',e=>{
  if(modal.open||busy||!db||e.isComposing)return
  if(e.ctrlKey&&e.key.toLowerCase()==='k'){e.preventDefault();$('#search').focus();$('#search').select();return}
- if(e.key==='F5'){e.preventDefault();if(!downloading)actions.refresh();else toast('取得した画像は自動的に表示されます');return}
+ if(e.key==='F5'){e.preventDefault();if(!downloading)actions.refresh();else toast('取得後に再読み込みできます');return}
  if(e.key==='Escape'){
   if(document.activeElement===$('#search')&&term){term='';$('#search').value='';draw(true)}
   else if(many)actions.endMany()

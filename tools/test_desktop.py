@@ -130,6 +130,8 @@ def test(page, proc, root, screenshots):
                     world["worldTags"]=["宇宙","探索"]
                 elif world["name"] in NAMES[5:8]:
                     world["worldTags"]=["チル"]
+                if world["worldTags"]:
+                    world["needsTags"]=False
         if action=="library" and pending:
             response["result"]["pending"]={"done":0,"count":2,"unknown":True,"changes":[move]}
 
@@ -141,6 +143,7 @@ def test(page, proc, root, screenshots):
         window.chrome=window.chrome||{};
         let download, saved;
         window.testDownloads=[];
+        window.tagDownloads=[];
         window.saveNext=()=>{
             const savedId=download.ids[saved++]
             window.receiveDesktop({imageProgress:{current:saved,total:download.limit,downloaded:saved,savedId}})
@@ -151,9 +154,12 @@ def test(page, proc, root, screenshots):
                 if(q.action==='thumbnails'&&q.limit>0){
                     download=q; saved=0; window.testDownloads.push(q); return
                 }
-                if(q.action==='cancelImages'&&download){
+                if(q.action==='worldTags'&&q.limit>0){
+                    download=q; saved=0; window.tagDownloads.push(q); return
+                }
+                if(q.action==='cancelDownload'&&download){
                     window.receiveDesktop({seq:q.seq,result:true})
-                    window.receiveDesktop({seq:download.seq,result:{Cancelled:true,Downloaded:saved}})
+                    window.receiveDesktop({seq:download.seq,result:download.action==='worldTags'?{cancelled:true,saved:1,skipped:0}:{Cancelled:true,Downloaded:saved}})
                     download=null
                     return
                 }
@@ -537,7 +543,7 @@ def test(page, proc, root, screenshots):
         page.evaluate("id=>window.receiveDesktop({imageProgress:{current:1,total:2,downloaded:0,missingId:id}})",failed_id)
         expect(failed_card).to_contain_text("画像なし（404）")
         expect(page.locator("#detail")).to_contain_text("再試行")
-        click("cancelImages")
+        click("cancelDownload")
         expect(page.locator("#download")).not_to_be_visible()
         click("images")
         expect(limit).to_have_value("1")
@@ -553,7 +559,35 @@ def test(page, proc, root, screenshots):
         submit("取り込む")
         expect(page.locator("#download")).to_be_visible()
         assert set(page.evaluate("window.testDownloads[1].ids"))==set(download["ids"])-set(ids[:2])
-        click("cancelImages")
+        click("cancelDownload")
+        expect(page.locator("#download")).not_to_be_visible()
+        page.locator('button[data-path=all]').click()
+        cards.nth(8).locator('.card-main').click(modifiers=["Control"])
+        click("classify")
+        page.locator("#getTags").click()
+        heading("ワールドタグを取得")
+        expect(limit).to_have_value("1")
+        page.locator('select[name=tagScope]').select_option("visible")
+        expect(limit).to_have_value("15")
+        assert page.evaluate("window.tagDownloads")==[]
+        shot("tag-fetch")
+        limit.fill("3")
+        submit("取得する")
+        expect(page.locator("#download")).to_be_visible()
+        req=page.evaluate("window.tagDownloads[0]")
+        assert req["ids"]==ids[8:11]
+        page.evaluate("""id=>window.receiveDesktop({tagProgress:{current:1,total:3,saved:1,savedId:id,tags:['海岸']}})""",req["ids"][0])
+        expect(page.locator("#downloadLabel")).to_contain_text("1 / 3")
+        click("cancelDownload")
+        expect(page.locator("#download")).not_to_be_visible()
+        page.locator("#search").fill("海岸")
+        expect(cards).to_have_count(1)
+        expect(page.locator(".card-body strong").first).to_have_text(NAMES[8])
+        click("classify")
+        expect(page.locator("#getTags")).to_have_count(0)
+        page.locator('#suggestions button[data-value="海岸"]').click()
+        expect(page.locator("#matchPreview")).to_contain_text("1 件")
+        click("closeDialog")
         assert not any(x["action"]=="sync" for x in simulated)
         assert not errors, errors
         assert not requests, requests
