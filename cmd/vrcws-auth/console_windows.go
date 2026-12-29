@@ -34,7 +34,8 @@ func secret(in *bufio.Reader,prompt string)(string,error){
 func attachConsole()error{
 	in,err:=os.OpenFile("CONIN$",os.O_RDWR,0)
 	if err!=nil{return fmt.Errorf("認証用コンソールを開けません: %w",err)}
-	out,err:=os.OpenFile("CONOUT$",os.O_WRONLY,0)
+	// Go が GetConsoleMode でコンソールを判定し Unicode 出力するには読み取り権限も必要。
+	out,err:=os.OpenFile("CONOUT$",os.O_RDWR,0)
 	if err!=nil{in.Close();return fmt.Errorf("認証用コンソールを開けません: %w",err)}
 	os.Stdin,os.Stdout,os.Stderr=in,out,out
 	return requireConsole()
