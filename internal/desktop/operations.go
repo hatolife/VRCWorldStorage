@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"time"
@@ -10,6 +11,7 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/diagnostic"
 	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
 	"github.com/hatolife/VRCWorldStorage/internal/remote"
+	"github.com/hatolife/VRCWorldStorage/internal/thumbnails"
 )
 
 type broker interface {
@@ -33,7 +35,8 @@ type ImportSummary struct {
 	Icons, MissingImages, ImageErrors int
 }
 type ImageSummary struct {
-	Classified, Existing, Eligible, SkippedNonPublic, UnsupportedURL, Requests, Downloaded, NotFound, Deferred, RepairedIcons int
+	thumbnails.Result
+	Cancelled bool
 }
 type officialResult struct {
 	Authenticated, Cancelled, SessionReused      bool
@@ -112,6 +115,19 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 		return status.State, nil
 	case "import", "thumbnails", "official":
 		s.clear()
+		if q.Action == "thumbnails" && q.Limit > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithCancel(ctx)
+			s.imageMu.Lock()
+			s.cancelImages = cancel
+			s.imageMu.Unlock()
+			defer func() {
+				s.imageMu.Lock()
+				s.cancelImages = nil
+				s.imageMu.Unlock()
+				cancel()
+			}()
+		}
 		if err := s.checkPending(); err != nil {
 			return nil, err
 		}
@@ -133,24 +149,25 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 			}
 			return r, nil
 		case "thumbnails":
-			var r ImageSummary
-			args := []string{}
 			if q.ID != "" {
 				if _, ok := s.titles[q.ID]; !ok || q.Limit > 1 {
 					return nil, fmt.Errorf("画像を取得するワールドをもう一度選んでください。")
 				}
-				args = append(args, "--world-id", q.ID)
 			}
-			if q.Limit != 0 {
-				if q.Limit < 1 || q.Limit > 400 {
-					return nil, fmt.Errorf("画像の取得上限は1〜400件です。")
-				}
-				args = append(args, "--apply", "--limit", fmt.Sprint(q.Limit))
+			if q.Limit < 0 || q.Limit > 400 {
+				return nil, fmt.Errorf("画像の取得上限は1〜400件です。")
 			}
-			if err := s.run(ctx, "fetch-thumbnails", args, &r); err != nil {
+			r, err := s.fetch(ctx, s.root, thumbnails.Options{
+				Only: q.ID, Apply: q.Limit > 0, Limit: max(1, q.Limit), Log: s.log,
+				Progress: func(n, total int) {
+					s.progress(fmt.Sprintf("公開画像を取得しています　%d / %d", n, total))
+				},
+			})
+			if err != nil && !errors.Is(err, context.Canceled) {
+				s.log(diagnostic.Error, "thumbnail error: %v", err)
 				return nil, fmt.Errorf("画像の処理が停止しました。保存済み %d 件。詳細はログを確認してください。", r.Downloaded)
 			}
-			return r, nil
+			return ImageSummary{Result: r, Cancelled: errors.Is(err, context.Canceled)}, nil
 		case "official":
 			var r officialResult
 			// This process is never allowed to apply changes. Confirmation of a fresh

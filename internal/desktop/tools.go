@@ -18,12 +18,12 @@ import (
 
 type toolRunner func(context.Context, string, []string, any) error
 
-var counts = regexp.MustCompile(`(images|public thumbnail request) ([0-9]+/[0-9]+)`)
+var counts = regexp.MustCompile(`images ([0-9]+/[0-9]+)`)
 
 // No shell or arbitrary executable path is exposed to JavaScript.
 func (s *Service) invoke(ctx context.Context, tool string, args []string, dest any) error {
 	switch tool {
-	case "prepare-local", "fetch-thumbnails", "auth-session":
+	case "prepare-local", "auth-session":
 	default:
 		return fmt.Errorf("未対応のツールです。")
 	}
@@ -58,7 +58,7 @@ func (s *Service) invoke(ctx context.Context, tool string, args []string, dest a
 	for scanner.Scan() {
 		line := scanner.Text()
 		if m := counts.FindStringSubmatch(line); m != nil {
-			s.progress("画像の処理　" + m[2])
+			s.progress("画像の処理　" + m[1])
 		}
 		if strings.Contains(line, "常駐認証プロセスに接続") {
 			s.progress("必要に応じて別の認証ウィンドウでログインしてください")

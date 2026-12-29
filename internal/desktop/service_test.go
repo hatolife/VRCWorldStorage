@@ -10,12 +10,14 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/hatolife/VRCWorldStorage/internal/app"
 	"github.com/hatolife/VRCWorldStorage/internal/archive"
 	"github.com/hatolife/VRCWorldStorage/internal/authbroker"
 	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
 	"github.com/hatolife/VRCWorldStorage/internal/remote"
+	"github.com/hatolife/VRCWorldStorage/internal/thumbnails"
 	"github.com/hatolife/VRCWorldStorage/internal/vrchatapi"
 	"github.com/hatolife/VRCWorldStorage/internal/vrcx"
 )
@@ -126,13 +128,13 @@ func TestSelectedThumbnail(t *testing.T) {
 	s := serviceForTest(t)
 	v := call(t, s, Request{Action: "library"}).(Library)
 	s.titles[worldID] = "保存済み"
-	var calls [][]string
-	s.run = func(_ context.Context, tool string, args []string, _ any) error {
-		if tool != "fetch-thumbnails" {
-			t.Fatalf("unexpected tool %s", tool)
+	var calls []bool
+	s.fetch = func(_ context.Context, root string, options thumbnails.Options) (thumbnails.Result, error) {
+		if options.Only != worldID || options.Limit != 1 || root != s.root {
+			t.Fatal("incorrect download scope")
 		}
-		calls = append(calls, args)
-		return nil
+		calls = append(calls, options.Apply)
+		return thumbnails.Result{}, nil
 	}
 	q := Request{Action: "thumbnails", Revision: v.Revision, ID: worldID}
 	call(t, s, q)
@@ -145,8 +147,40 @@ func TestSelectedThumbnail(t *testing.T) {
 	q.ID = "../invalid"
 	q.Limit = 1
 	rejected(t, s, q)
-	if !reflect.DeepEqual(calls, [][]string{{"--world-id", worldID}, {"--world-id", worldID, "--apply", "--limit", "1"}}) {
+	if !reflect.DeepEqual(calls, []bool{false, true}) {
 		t.Fatalf("incorrect download scope %v", calls)
+	}
+}
+
+func TestStopActiveImageRequest(t *testing.T) {
+	s := serviceForTest(t)
+	s.offline = false
+	v := call(t, s, Request{Action: "library"}).(Library)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	started := make(chan struct{})
+	s.fetch = func(ctx context.Context, _ string, _ thumbnails.Options) (thumbnails.Result, error) {
+		close(started)
+		<-ctx.Done()
+		return thumbnails.Result{Downloaded: 3}, ctx.Err()
+	}
+	response := make(chan Response, 1)
+	go func() {
+		response <- s.Handle(ctx, fmt.Sprintf(`{"seq":1,"action":"thumbnails","limit":10,"revision":%q}`, v.Revision))
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal("image request never started")
+	}
+	const stop = `{"seq":2,"action":"cancelImages"}`
+	if s.Handle(ctx, stop).Result != true {
+		t.Fatal("stop request ignored")
+	}
+	r := <-response
+	summary, ok := r.Result.(ImageSummary)
+	if !ok || r.Error != "" || !summary.Cancelled || summary.Downloaded != 3 || s.Handle(ctx, stop).Result != false {
+		t.Fatal("bad cancellation", r)
 	}
 }
 

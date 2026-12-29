@@ -22,6 +22,7 @@ import (
 	"github.com/hatolife/VRCWorldStorage/internal/officialsync"
 	"github.com/hatolife/VRCWorldStorage/internal/safepath"
 	"github.com/hatolife/VRCWorldStorage/internal/syncplan"
+	"github.com/hatolife/VRCWorldStorage/internal/thumbnails"
 )
 
 // Request is deliberately narrower than the local tool interfaces.
@@ -66,12 +67,15 @@ type Service struct {
 	recovery      *syncplan.Journal
 	recoveryToken string
 	// Only the native shell supplies these capabilities.
-	Open     func(string) error
-	Progress func(string)
-	run      toolRunner
-	connect  connector
-	start    connector
-	offline  bool
+	Open         func(string) error
+	Progress     func(string)
+	run          toolRunner
+	connect      connector
+	start        connector
+	fetch        func(context.Context, string, thumbnails.Options) (thumbnails.Result, error)
+	imageMu      sync.Mutex
+	cancelImages context.CancelFunc
+	offline      bool
 }
 
 func New(c app.Context, bin string, l *diagnostic.Logger, offline bool) (*Service, error) {
@@ -81,6 +85,7 @@ func New(c app.Context, bin string, l *diagnostic.Logger, offline bool) (*Servic
 	s := &Service{root: c.Root, bin: bin, logger: l, offline: offline, connect: connectBroker}
 	s.run = s.invoke
 	s.start = s.startBroker
+	s.fetch = thumbnails.Run
 	return s, nil
 }
 func (s *Service) progress(msg string) {
@@ -117,6 +122,18 @@ func (s *Service) Handle(ctx context.Context, input string) (out Response) {
 		return Response{Seq: q.Seq, Error: "画面からの要求を確認できません。"}
 	}
 	out.Seq = q.Seq
+	// A stop request can only cancel the active public image operation.
+	if q.Action == "cancelImages" {
+		s.imageMu.Lock()
+		defer s.imageMu.Unlock()
+		if s.cancelImages != nil {
+			s.cancelImages()
+			out.Result = true
+		} else {
+			out.Result = false
+		}
+		return
+	}
 	if !s.mu.TryLock() {
 		out.Error = "別の操作が進行中です。完了をお待ちください。"
 		return
