@@ -45,11 +45,11 @@ func TestScanAdd(t *testing.T){
 
 func TestGroupsAndInvalid(t *testing.T){
 	root:=fixture(t)
-	g:=filepath.Join(root,"favorites","VRChat","G")
+	g:=filepath.Join(root,"favorites","VRChat","01_G")
 	if err:=os.Mkdir(g,0700);err!=nil{t.Fatal(err)}
 	if _,err:=Scan(root);err==nil{t.Fatal("unknown group accepted")}
 	m:=filepath.Join(root,"data","groups.json")
-	if err:=os.WriteFile(m,[]byte("{\"schemaVersion\":1,\"groups\":[{\"path\":\"VRChat/G\",\"remoteType\":\"world\",\"remoteGroup\":\"worlds1\"}]}"),0600);err!=nil{t.Fatal(err)}
+	if err:=os.WriteFile(m,[]byte("{\"schemaVersion\":1,\"groups\":[{\"path\":\"VRChat/01_G\",\"remoteType\":\"world\",\"remoteGroup\":\"worlds1\"}]}"),0600);err!=nil{t.Fatal(err)}
 	if _,err:=Scan(root);err!=nil{t.Fatal(err)}
 	if err:=os.Remove(g);err!=nil{t.Fatal(err)}
 	if _,err:=Scan(root);err==nil{t.Fatal("missing group accepted")}

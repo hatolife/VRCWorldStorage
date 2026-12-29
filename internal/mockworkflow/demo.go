@@ -74,7 +74,7 @@ func Run(ctx context.Context,root string,report func(string))(Result,error){
 		if _,err:=worldimage.Generate(dir,f.World);err!=nil{return out,err}
 	}
 	if u,err:=favorites.Unassigned(dir);err!=nil||len(u)!=2{return out,fmt.Errorf("unassigned before classification: %v",err)}
-	if err:=favorites.InitRemoteGroups(dir,snap.State);err!=nil{return out,err}
+	if err:=favorites.InitRemoteGroups(dir,snap.State,nil);err!=nil{return out,err}
 	if _,err:=favorites.ImportRemote(dir,snap,true,false,false);err!=nil{return out,err}
 	if u,err:=favorites.Unassigned(dir);err!=nil||len(u)!=0{return out,fmt.Errorf("unassigned after classification: %v",err)}
 	local,err:=favorites.Scan(dir)

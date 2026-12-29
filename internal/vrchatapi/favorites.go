@@ -18,6 +18,7 @@ type favoriteLimits struct {
 }
 type apiGroup struct {
 	Name string
+	DisplayName string `json:"displayName"`
 	Type string
 	OwnerID string `json:"ownerId"`
 }
@@ -55,7 +56,7 @@ func getPages[T any](ctx context.Context,s *Session,path,kind string)([]T,error)
 }
 
 // 公式 API の所属レコードを既存の同期モデルに変換する。未完了状態は返さない。
-func(s *Session) readFavorites(ctx context.Context)(remote.State,error){
+func(s *Session) readFavorites(ctx context.Context,labels map[string]string)(remote.State,error){
 	r:=remote.State{Account:s.account,Groups:[]remote.Group{},Favorites:[]remote.Favorite{}}
 	var limits favoriteLimits
 	if err:=s.get(ctx,"/auth/user/favoritelimits",&limits);err!=nil{return remote.State{},err}
@@ -66,6 +67,7 @@ func(s *Session) readFavorites(ctx context.Context)(remote.State,error){
 		for _,g:=range groups{
 			if g.Type!=kind||g.OwnerID!=r.Account{return remote.State{},fmt.Errorf("お気に入りグループの所有者または種別が一致しません。")}
 			r.Groups=append(r.Groups,remote.Group{Type:kind,Name:g.Name,Capacity:limits.MaxPerGroup[kind]})
+			if labels!=nil && g.DisplayName!="" { labels[kind+":"+g.Name]=g.DisplayName }
 		}
 		items,err:=getPages[apiFavorite](ctx,s,"/favorites",kind)
 		if err!=nil{return remote.State{},err}
@@ -81,14 +83,14 @@ func(s *Session) readFavorites(ctx context.Context)(remote.State,error){
 
 // 二回の読み取り結果と認証アカウントを照合してから完全状態として返す。
 func(s *Session) ReadFavorites(ctx context.Context)(remote.State,error){
-	first,err:=s.readFavorites(ctx)
+	first,err:=s.readFavorites(ctx,nil)
 	if err!=nil{return remote.State{},err}
 	if err:=s.confirmFavorites(ctx,first);err!=nil{return remote.State{},err}
 	return first,nil
 }
 
 func(s *Session) confirmFavorites(ctx context.Context,first remote.State)error{
-	last,err:=s.readFavorites(ctx)
+	last,err:=s.readFavorites(ctx,nil)
 	if err!=nil{return err}
 	if !reflect.DeepEqual(first,last){return fmt.Errorf("取得中にお気に入りの内容が変化しました。")}
 	if err:=s.Check(ctx);err!=nil{return err}

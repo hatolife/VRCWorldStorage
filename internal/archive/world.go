@@ -71,6 +71,8 @@ func read(path,id string)(World,error){
 	if w.First!=nil&&(!w.First.Info.CacheFound||!w.Latest.Info.CacheFound||w.First.Provenance.AcquiredAt.IsZero()||w.Latest.Provenance.AcquiredAt.IsZero()||w.Latest.Provenance.AcquiredAt.Before(w.First.Provenance.AcquiredAt)){return w,fmt.Errorf("invalid observation")}
 	if (w.LastKnownFavoritedAt==nil)!=(w.LastKnownFavoriteSource==nil){return w,fmt.Errorf("invalid favorite source")}
 	if w.Latest!=nil{
+		if !w.Latest.Info.ValidTags()||!w.First.Info.ValidTags(){return w,fmt.Errorf("invalid tags")}
+		if _,ok:=w.LatestFieldSources["tags"];ok!=(w.Latest.Info.Tags!=nil){return w,fmt.Errorf("missing field source")}
 		if _,ok:=w.LatestFieldSources["cachedAt"];ok!=(w.Latest.Info.CachedAt!=nil){return w,fmt.Errorf("missing field source")}
 		if _,ok:=w.LatestFieldSources["name"];ok!=(w.Latest.Info.Name!=nil){return w,fmt.Errorf("missing field source")}
 		if _,ok:=w.LatestFieldSources["authorId"];ok!=(w.Latest.Info.AuthorID!=nil){return w,fmt.Errorf("missing field source")}
@@ -88,6 +90,7 @@ func read(path,id string)(World,error){
 
 // 欠落と空文字を区別し、取得できなかった値で既存値を消さない。
 func merge(old,next vrcx.World)vrcx.World{
+	if next.Tags==nil{next.Tags=old.Tags}
 	if next.CachedAt==nil{next.CachedAt=old.CachedAt}
 	if next.Name==nil{next.Name=old.Name}
 	if next.AuthorID==nil{next.AuthorID=old.AuthorID}
@@ -200,6 +203,7 @@ func importExport(ctx context.Context,root string,m raw.Manifest,e vrcx.Export,r
 	for _,id:=range ids{
 		if err:=ctx.Err();err!=nil{return result,err}
 		info:=e.Worlds[id]
+		if !info.ValidTags(){return result,fmt.Errorf("invalid world tags")}
 		if !info.CacheFound{result.MissingCache++}
 		path:=filepath.Join(dir,id,"world.json")
 		if stat,err:=os.Lstat(filepath.Dir(path));err==nil&&(!stat.IsDir()||stat.Mode()&os.ModeSymlink!=0){return result,fmt.Errorf("invalid world directory")}else if err!=nil&&!os.IsNotExist(err){return result,err}
@@ -235,6 +239,7 @@ func importExport(ctx context.Context,root string,m raw.Manifest,e vrcx.Export,r
 				if info.CreatedAt!=nil{w.LatestFieldSources["createdAt"]=prov}
 				if info.UpdatedAt!=nil{w.LatestFieldSources["updatedAt"]=prov}
 				if info.Version!=nil{w.LatestFieldSources["version"]=prov}
+				if info.Tags!=nil{w.LatestFieldSources["tags"]=prov}
 				if w.Latest!=nil{info=merge(w.Latest.Info,info)}
 				w.Latest=&Observation{info,prov}
 			}

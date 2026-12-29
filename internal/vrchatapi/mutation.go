@@ -39,7 +39,7 @@ func(c *SyncClient) check()error{
 func(c *SyncClient) Read(ctx context.Context)(remote.State,error){
 	c.last=remote.State{}
 	if err:=c.check();err!=nil{return remote.State{},err}
-	state,err:=c.session.readFavorites(ctx)
+	state,err:=c.session.readFavorites(ctx,nil)
 	if err!=nil{return remote.State{},err}
 	if err:=c.session.Check(ctx);err!=nil{return remote.State{},err}
 	if err:=c.check();err!=nil{return remote.State{},err}

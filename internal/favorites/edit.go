@@ -140,13 +140,14 @@ func PlanRestore(root, which string) (EditPlan, error) {
 	if snapshot == nil {
 		return p, fmt.Errorf("選択した復元ポイントがありません。")
 	}
-	if !reflect.DeepEqual(current.Groups, snapshot.State.Groups) {
-		return p, fmt.Errorf("公式グループの構成が変わったため復元を中止しました。")
+	aligned, err := alignGroups(snapshot.State, current.Groups)
+	if err != nil {
+		return p, err
 	}
-	if reflect.DeepEqual(current, snapshot.State) {
+	if reflect.DeepEqual(current, aligned) {
 		return p, fmt.Errorf("現在と同じ分類です。")
 	}
-	return EditPlan{current, snapshot.State, Compare(current, snapshot.State)}, nil
+	return EditPlan{current, aligned, Compare(current, aligned)}, nil
 }
 
 // ApplyReviewed serializes the comparison, checkpoints and changes under the

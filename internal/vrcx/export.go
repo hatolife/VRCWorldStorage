@@ -34,6 +34,15 @@ type World struct {
 	CreatedAt *string `json:"createdAt"`
 	UpdatedAt *string `json:"updatedAt"`
 	Version *int64 `json:"version"`
+	Tags *[]string `json:"tags,omitempty"`
+}
+
+// nil is an unknown tag list. An explicit empty list clears older tags.
+func (w World) ValidTags() bool {
+	if w.Tags==nil {return true}
+	if len(*w.Tags)>256{return false}
+	for _,tag:=range *w.Tags{if len(tag)>512{return false}}
+	return true
 }
 
 type Export struct {

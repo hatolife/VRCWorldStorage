@@ -24,20 +24,21 @@ import (
 )
 
 type World struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Author       string `json:"author"`
-	Description  string `json:"description"`
-	Status       string `json:"status"`
-	Updated      string `json:"updated"`
-	Created      string `json:"created"`
-	Added        string `json:"added"`
-	FirstSeen    string `json:"firstSeen"`
-	Source       string `json:"source"`
-	Folder       string `json:"folder"`
-	Image        bool   `json:"image"`
-	CanFetch     bool   `json:"canFetch"`
-	ImageMissing bool   `json:"imageMissing"`
+	ID           string   `json:"id"`
+	Name         string   `json:"name"`
+	Author       string   `json:"author"`
+	Description  string   `json:"description"`
+	Status       string   `json:"status"`
+	Updated      string   `json:"updated"`
+	Created      string   `json:"created"`
+	Added        string   `json:"added"`
+	FirstSeen    string   `json:"firstSeen"`
+	Source       string   `json:"source"`
+	Folder       string   `json:"folder"`
+	Image        bool     `json:"image"`
+	CanFetch     bool     `json:"canFetch"`
+	ImageMissing bool     `json:"imageMissing"`
+	WorldTags    []string `json:"worldTags"`
 	Annotation
 }
 type Folder struct {
@@ -112,10 +113,22 @@ func displayWorld(root string, w archive.World, folder string, a Annotation) Wor
 		v.CanFetch = url != ""
 		v.ImageMissing = thumbnails.PreviouslyMissing(root, w.ID, url)
 	}
+	v.WorldTags = []string{}
 	v.FirstSeen = w.FirstSeen.Format(time.RFC3339)
 	v.Added = nonempty(str(w.FavoritedAt), str(w.LastKnownFavoritedAt))
 	if w.Latest != nil {
 		i := w.Latest.Info
+		if i.Tags != nil {
+			seen := map[string]bool{}
+			for _, raw := range *i.Tags {
+				tag := strings.TrimSpace(strings.TrimPrefix(raw, "author_tag_"))
+				key := strings.ToLower(tag)
+				if tag != "" && !seen[key] {
+					v.WorldTags = append(v.WorldTags, tag)
+					seen[key] = true
+				}
+			}
+		}
 		v.Name = nonempty(str(i.Name), w.ID)
 		v.Author = str(i.AuthorName)
 		v.Description = str(i.Description)

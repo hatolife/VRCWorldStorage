@@ -12,7 +12,7 @@ import (
 )
 
 // InitRemoteGroups は空の VRChat 領域に限り対応表を新規作成する。
-func InitRemoteGroups(root string,s remote.State)error{
+func InitRemoteGroups(root string,s remote.State, labels map[string]string)error{
 	if err:=remote.Validate(s);err!=nil{return err}
 	unlock,err:=lockEdit(root)
 	if err!=nil{return err}
@@ -22,8 +22,8 @@ func InitRemoteGroups(root string,s remote.State)error{
 	if len(current.Groups)!=0{return fmt.Errorf("group mapping already exists")}
 	for _,e:=range current.Entries{if strings.HasPrefix(e.Path,"VRChat/"){return fmt.Errorf("remote area not empty")}}
 	mapping:=Groups{1,[]Group{}}
-	for _,g:=range remote.Normalize(s).Groups{
-		p:="VRChat/"+groupName(g.Key())
+	for i,g:=range orderedGroups(s){
+		p:=numberedPath(i+1,g,labels[g.Key()])
 		mapping.Groups=append(mapping.Groups,Group{p,g.Type,g.Name})
 		if err:=safepath.EnsureDir(filepath.Join(root,"favorites",filepath.FromSlash(p)));err!=nil{return err}
 	}

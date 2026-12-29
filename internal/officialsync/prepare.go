@@ -69,6 +69,13 @@ func Prepare(ctx context.Context,root,snapshot string,checkWorld func(context.Co
 	now,err:=favorites.Scan(root)
 	if err!=nil{return r,err}
 	if !reflect.DeepEqual(local,now){return r,fmt.Errorf("計画作成中にローカル分類が変化しました。")}
+	if !r.Initialized&&len(snap.GroupNames)>0{
+		if err:=favorites.RefreshGroupNames(root,snap.State,snap.GroupNames);err!=nil{return r,err}
+		renamed,err:=favorites.Scan(root)
+		if err!=nil{return r,err}
+		after,err:=syncplan.Desired(renamed,snap.State)
+		if err!=nil||!reflect.DeepEqual(after,desired){return r,fmt.Errorf("表示名の更新中に所属が変化しました。")}
+	}
 	r.PlanPath=filepath.Join(dir,"plan-"+m.SnapshotID+".json")
 	if err:=savePlan(r.PlanPath,plan);err!=nil{return r,err}
 	r.Operations=len(plan.Operations)
@@ -95,7 +102,7 @@ func initialize(root string,snap vrchatapi.Snapshot)error{
 		expected[id]=true
 	}
 	// 初回公式取り込みでのみ原本優先の移動を許可する。
-	if err:=favorites.InitRemoteGroups(root,snap.State);err!=nil{return err}
+	if err:=favorites.InitRemoteGroups(root,snap.State,snap.GroupNames);err!=nil{return err}
 	if _,err:=favorites.Checkpoint(root,time.Now(),true);err!=nil{return err}
 	if _,err:=favorites.ImportRemote(root,remote.Snapshot{State:snap.State,Worlds:names,Unavailable:snap.Unavailable},true,true,true);err!=nil{return err}
 	after,err:=favorites.Scan(root)

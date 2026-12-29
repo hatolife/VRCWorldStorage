@@ -116,7 +116,8 @@ func groups(root string)([]Group,error){
 		paths[strings.ToLower(v.Path)]=true
 		remote[key]=true
 	}
-	sort.Slice(g.Groups,func(i,j int)bool{return g.Groups[i].Path<g.Groups[j].Path})
+	sort.Slice(g.Groups,func(i,j int)bool{return slotOf(g.Groups[i].Path)<slotOf(g.Groups[j].Path)})
+	if err:=checkSlots(g.Groups);err!=nil{return nil,err}
 	return g.Groups,nil
 }
 
@@ -129,6 +130,7 @@ func scan(root string,allowMissing bool)(State,error){
 	var err error
 	state.Groups,err=groups(root)
 	if err!=nil{return state,err}
+	if err:=resolveSlots(root,state.Groups,allowMissing);err!=nil{return state,err}
 	base:=filepath.Join(root,"favorites")
 	if err:=safepath.Check(base);err!=nil{return state,err}
 	mapped:=map[string]bool{}

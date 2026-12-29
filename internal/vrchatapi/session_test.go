@@ -37,11 +37,11 @@ func TestSessionReadFavorites(t *testing.T){
 		case "/api/1/auth/user/favoritelimits":
 			body="{\"maxFavoriteGroups\":{\"world\":1,\"vrcPlusWorld\":0},\"maxFavoritesPerGroup\":{\"world\":100}}"
 		case "/api/1/favorite/groups":
-			if r.URL.Query().Get("type")=="world"{body=fmt.Sprintf("[{\"name\":\"worlds1\",\"type\":\"world\",\"ownerId\":%q}]",account)}else{body="[]"}
+			if r.URL.Query().Get("type")=="world"{body=fmt.Sprintf("[{\"name\":\"worlds1\",\"displayName\":\"探検\",\"type\":\"world\",\"ownerId\":%q}]",account)}else{body="[]"}
 		case "/api/1/favorites":
 			if r.URL.Query().Get("type")=="world"{body=fmt.Sprintf("[{\"id\":\"fvrt_00000000-0000-0000-0000-000000000001\",\"favoriteId\":%q,\"type\":\"world\",\"tags\":[\"worlds1\"]}]",world)}else{body="[]"}
 		case "/api/1/worlds/"+world:
-			body=fmt.Sprintf("{\"id\":%q,\"name\":\"Synthetic World\",\"releaseStatus\":\"public\",\"version\":1}",world)
+			body=fmt.Sprintf("{\"id\":%q,\"name\":\"Synthetic World\",\"releaseStatus\":\"public\",\"version\":1,\"tags\":[\"author_tag_night\",\"author_tag_sky\"]}",world)
 		case "/api/1/logout":
 			if r.Method!="PUT"{t.Fatal("wrong logout method")}
 			authenticated=false
@@ -70,6 +70,7 @@ func TestSessionReadFavorites(t *testing.T){
 	if err!=nil{t.Fatal(err)}
 	got,err:=DecodeSnapshot(m,p)
 	if err!=nil||len(got.Worlds)!=1{t.Fatal(got,err)}
+	if got.GroupNames["world:worlds1"]!="探検"||got.Worlds[world].Tags==nil||len(*got.Worlds[world].Tags)!=2{t.Fatal("group display name or world tags lost")}
 	if err:=s.Logout(ctx);err!=nil||s.State()!=AuthUnknown{t.Fatal(s.State(),err)}
 	if calls!=17{t.Fatal("unexpected request count",calls)}
 }

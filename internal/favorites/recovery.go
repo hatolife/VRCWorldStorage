@@ -57,6 +57,7 @@ func validateState(s State)error{
 		remote[g.RemoteType+":"+g.RemoteGroup]=true
 	}
 	for p:=range dirs{if strings.HasPrefix(p,"VRChat/")&&!mapped[p]{return fmt.Errorf("unmapped group")}}
+	if err:=checkSlots(s.Groups);err!=nil{return err}
 	for _,e:=range s.Entries{
 		p:=e.Path
 		if !ValidID(e.ID)||ids[e.ID]||!validRelative(p)||!strings.EqualFold(filepath.Ext(p),".url")||paths[strings.ToLower(p)]{return fmt.Errorf("invalid snapshot entry")}
@@ -201,8 +202,9 @@ func Restore(root,which string,apply bool)(RestoreResult,error){
 	var target *Snapshot
 	switch which{case "current":target=g.Current;case "previous":target=g.Previous;case "daily":target=g.Daily;default:return r,fmt.Errorf("unknown generation")}
 	if target==nil{return r,fmt.Errorf("generation unavailable")}
-	if !reflect.DeepEqual(current.Groups,target.State.Groups){return r,fmt.Errorf("group mapping changed; restore stopped")}
-	return applyState(root,current,target.State,apply)
+	aligned,err:=alignGroups(target.State,current.Groups)
+	if err!=nil{return r,err}
+	return applyState(root,current,aligned,apply)
 }
 
 func applyState(root string,current,target State,apply bool)(RestoreResult,error){return applyStateWithFault(root,current,target,apply,nil)}
