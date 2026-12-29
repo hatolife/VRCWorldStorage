@@ -7,6 +7,15 @@ import (
 	"time"
 )
 
+func TestWindowOnlyPeer(t *testing.T) {
+	// Protocol 1 brokers from before native ownership still support login.
+	c := &Client{Info: Response{Capabilities: []string{"ensure-window"}}}
+	c.PreferWindow()
+	if !c.window || c.Info.SupportsOwnedWindow() {
+		t.Fatal("window-only capability lost")
+	}
+}
+
 func TestOptionalWindowAndSessionReuse(t *testing.T) {
 	for _, supported := range []bool{false, true} {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -24,8 +33,8 @@ func TestOptionalWindowAndSessionReuse(t *testing.T) {
 			cancel()
 			t.Fatal(err)
 		}
-		c.window = c.Info.SupportsWindow()
-		if c.window != supported {
+		c.PreferWindow()
+		if c.window != supported || c.Info.SupportsOwnedWindow() != supported {
 			cancel()
 			t.Fatal("capability mismatch")
 		}
@@ -33,7 +42,7 @@ func TestOptionalWindowAndSessionReuse(t *testing.T) {
 			cancel()
 			t.Fatal("initial assurance", err)
 		}
-		if status, err := c.Status(ctx); err != nil || status.SupportsWindow() != supported {
+		if status, err := c.Status(ctx); err != nil || status.SupportsWindow() != supported || status.SupportsOwnedWindow() != supported {
 			cancel()
 			t.Fatal("status", err)
 		}

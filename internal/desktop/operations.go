@@ -32,8 +32,9 @@ func (s *Service) startBroker(ctx context.Context) (broker, error) {
 }
 
 type LoginStatus struct {
-	State  string `json:"state"`
-	Window bool   `json:"window"`
+	State       string `json:"state"`
+	Window      bool   `json:"window"`
+	OwnedWindow bool   `json:"ownedWindow"`
 }
 
 type ImportSummary struct {
@@ -81,7 +82,7 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 			return nil, err
 		}
 		defer c.Close()
-		s.progress("必要に応じて別の認証ウィンドウでログインしてください")
+		s.progress("VRChat のログイン状態を確認しています")
 		r, err := c.Ensure(ctx)
 		if err != nil {
 			return nil, err
@@ -119,7 +120,7 @@ func (s *Service) operations(ctx context.Context, q Request) (any, error) {
 		if err != nil {
 			return LoginStatus{State: "disconnected"}, nil
 		}
-		return LoginStatus{State: status.State, Window: status.SupportsWindow()}, nil
+		return LoginStatus{State: status.State, Window: status.SupportsWindow(), OwnedWindow: status.SupportsOwnedWindow()}, nil
 	case "import", "thumbnails", "worldTags", "official":
 		if q.Action == "thumbnails" || q.Action == "worldTags" {
 			if q.Limit < 1 || q.Limit > 400 || q.Limit != len(q.IDs) {

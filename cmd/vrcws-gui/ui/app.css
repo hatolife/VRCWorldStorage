@@ -259,6 +259,8 @@ dd{margin:0;text-align:right;overflow-wrap:anywhere}
 dialog{padding:0;border:1px solid var(--border);border-radius:16px;width:min(490px,92vw);max-height:90vh;color:var(--text);background:var(--panel);box-shadow:var(--shadow);overflow:hidden}
 dialog.wide{width:min(610px,92vw)}
 dialog::backdrop{background:rgba(3,9,18,.64);backdrop-filter:blur(3px)}
+.native-modal dialog[open]{opacity:0;pointer-events:none}
+.native-modal>.progress>div{visibility:hidden}
 dialog form{display:flex;flex-direction:column;max-height:88vh}
 dialog header,dialog footer,#discard{display:flex;gap:9px;align-items:center;padding:17px 22px;flex:none}
 dialog header{justify-content:space-between;border-bottom:1px solid var(--line);padding:14px 16px 14px 22px}

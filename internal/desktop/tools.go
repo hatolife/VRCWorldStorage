@@ -61,7 +61,7 @@ func (s *Service) invoke(ctx context.Context, tool string, args []string, dest a
 			s.progress("画像の処理　" + m[1])
 		}
 		if strings.Contains(line, "常駐認証プロセスに接続") {
-			s.progress("必要に応じて別の認証ウィンドウでログインしてください")
+			s.progress("VRChat のログイン状態を確認しています")
 		}
 		if strings.Contains(line, "お気に入りグループと所属を取得") {
 			s.progress("公式グループとワールド情報を取得しています")

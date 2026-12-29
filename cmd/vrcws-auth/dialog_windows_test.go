@@ -18,24 +18,29 @@ func TestNativeLoginControls(t *testing.T) {
 			p.ready = func(hwnd uintptr) {
 				ran = true
 				if mode == "cancel" {
-					dialogProc(hwnd, 0x10, 0, 0)
+					dialogProc(hwnd, 0x10, 0, nil)
 					return
+				}
+				focused := func(id uintptr) bool {
+					edit, _, _ := getItem.Call(hwnd, id)
+					focus, _, _ := getFocus.Call()
+					return edit != 0 && edit == focus
 				}
 				check := func(id uintptr) bool { ch, _, _ := controlMessage.Call(hwnd, id, 0xd2, 0, 0); return ch != 0 }
 				if p.totp {
 					masked = check(totpEdit)
 					setDialogText(hwnd, totpEdit, "12345X")
-					dialogProc(hwnd, 0x111, authOK, 0)
-					rejected = controlValue(hwnd, validationLabel) == "6桁の半角数字を入力してください。" && p.secret == ""
+					dialogProc(hwnd, 0x111, authOK, nil)
+					rejected = controlValue(hwnd, validationLabel) == "6桁の半角数字を入力してください。" && p.secret == "" && focused(totpEdit)
 					setDialogText(hwnd, totpEdit, "123456")
 				} else {
 					masked = check(accountEdit) && check(passwordEdit)
 					setDialogText(hwnd, accountEdit, "架空テスト")
-					dialogProc(hwnd, 0x111, authOK, 0)
-					rejected = controlValue(hwnd, validationLabel) != "" && p.user == "" && p.secret == ""
+					dialogProc(hwnd, 0x111, authOK, nil)
+					rejected = controlValue(hwnd, validationLabel) == "ユーザー名とパスワードを両方入力してください。" && p.user == "" && p.secret == "" && focused(passwordEdit)
 					setDialogText(hwnd, passwordEdit, "synthetic")
 				}
-				dialogProc(hwnd, 0x111, authOK, 0)
+				dialogProc(hwnd, 0x111, authOK, nil)
 			}
 			stopped, err := p.ask(ctx)
 			if !ran || err != nil || stopped != (mode == "cancel") || activeDialog.Load() != nil {

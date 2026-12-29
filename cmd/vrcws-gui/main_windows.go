@@ -248,6 +248,9 @@ func (h *host) message(msg string, _ *edge.ICoreWebView2, args *edge.ICoreWebVie
 		return
 	}
 	switch msg {
+	case "theme-dark", "theme-light":
+		h.setTheme(msg == "theme-dark")
+		return
 	case "image-ready":
 		if h.smoke {
 			h.log.Log(diagnostic.Info, "WebView2 local image decoded")

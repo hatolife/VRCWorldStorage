@@ -69,6 +69,8 @@ def test(page, proc, root, screenshots):
     errors = []
     requests = []
     simulated = []
+    themes = []
+    legacy_window = False
     pending = False
     with_groups = False
     sample_id = "wrld_00000000-0000-0000-0000-000000000001"
@@ -97,6 +99,9 @@ def test(page, proc, root, screenshots):
         route.fulfill(path=str(UI/name), content_type=mime+"; charset=utf-8", headers={"Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'none'; base-uri 'none'; form-action 'none'"})
 
     def call(msg):
+        if msg in ("theme-dark","theme-light"):
+            themes.append(msg)
+            return None
         if msg in ("ready", "dirty", "clean"):
             return None
         if msg == "ui-error":
@@ -115,7 +120,7 @@ def test(page, proc, root, screenshots):
                 result={"changes":[move],"token":"fake-journal","unknown":True,"done":0,"count":2,
                         "unconfirmed":dict(move,to=""),"original":move["from"],"rollback":[]}
             elif action=="session":
-                result={"window":True,"state":"authenticated" if any(x["action"]=="login" for x in simulated) else "disconnected"}
+                result={"window":True,"ownedWindow":not legacy_window,"state":"authenticated" if any(x["action"]=="login" for x in simulated) else "disconnected"}
             else:
                 result=True
             return {"seq":q["seq"],"result":result}
@@ -151,6 +156,14 @@ def test(page, proc, root, screenshots):
         window.chrome.webview={postMessage:message=>{
             if(message.startsWith('{')){
                 const q=JSON.parse(message)
+                if(q.action==='login'){
+                    window.receiveDesktop({nativeModal:true})
+                    window.finishNativeLogin=()=>{
+                        window.receiveDesktop({nativeModal:false})
+                        window.guiFixtureCall(message).then(window.receiveDesktop)
+                    }
+                    return
+                }
                 if(q.action==='thumbnails'&&q.limit>0){
                     download=q; saved=0; window.testDownloads.push(q); return
                 }
@@ -326,6 +339,7 @@ def test(page, proc, root, screenshots):
         closed()
         page.locator('button[data-path=all]').click()
         expect(page.locator("html")).to_have_attribute("data-theme","light")
+        assert themes[-1]=="theme-light"
         shot("light")
         click("images")
         heading("ワールド画像")
@@ -369,11 +383,24 @@ def test(page, proc, root, screenshots):
         click("session","#modal")
         heading("ログイン管理")
         submit("ログイン")
+        expect(page.locator("#modal")).to_have_css("opacity","0")
+        assert page.locator("#modal").evaluate("el=>getComputedStyle(el,'::backdrop').backgroundColor")!="rgba(0, 0, 0, 0)"
+        page.evaluate("window.finishNativeLogin()")
+        expect(page.locator("#modal")).to_have_css("opacity","1")
         expect(page.locator("#modal")).to_contain_text("ログイン済み")
+        expect(page.locator("#modal")).not_to_contain_text("以前の認証プログラム")
         click("logout")
         heading("常駐認証の終了")
         click("closeDialog")
         assert [x["action"] for x in simulated]==["official","session","login","session"]
+        legacy_window = True
+        click("session")
+        heading("ログイン管理")
+        expect(page.locator("#modal")).to_contain_text("以前の認証プログラム")
+        expect(page.locator("#modal")).to_contain_text("今のログイン状態はそのまま使えます")
+        click("closeDialog")
+        assert simulated[-1]["action"]=="session"
+        legacy_window = False
         click("sync")
         submit("公式から取得")
         submit("読み取りを開始")

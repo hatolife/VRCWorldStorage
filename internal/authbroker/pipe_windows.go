@@ -47,7 +47,7 @@ func ConnectOrStart(ctx context.Context,window bool)(*Client,error){
 func ConnectOrStartFrom(ctx context.Context,bin string,window bool)(*Client,error){
 	client:=func(conn net.Conn)(*Client,error){
 		c,err:=NewClient(ctx,conn,buildinfo.String())
-		if err==nil{c.window=window&&c.Info.SupportsWindow()}
+		if err==nil&&window{c.PreferWindow()}
 		return c,err
 	}
 	short,cancel:=context.WithTimeout(ctx,2*time.Second)

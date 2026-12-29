@@ -91,15 +91,15 @@ func(s *Server)serveConn(ctx context.Context,c net.Conn)(stop bool){
 		case "hello":
 			hello=true
 			r.Capabilities=[]string{"ensure","status","capture","world-detail","world-tags","bind","read","world","add","delete","stop"}
-			if s.EnsureWindow!=nil{r.Capabilities=append(r.Capabilities,"ensure-window")}
+			if s.EnsureWindow!=nil{r.Capabilities=append(r.Capabilities,"ensure-window","owned-window")}
 		case "status":
-			r.Capabilities=[]string{"world-tags"};if s.EnsureWindow!=nil{r.Capabilities=append(r.Capabilities,"ensure-window")}
+			r.Capabilities=[]string{"world-tags"};if s.EnsureWindow!=nil{r.Capabilities=append(r.Capabilities,"ensure-window","owned-window")}
 		case "ensure","ensure-window":
 			bound=nil
 			writeAllowed=false
 			if q.Operation=="ensure-window"{
 				if s.EnsureWindow==nil{err=fmt.Errorf("この認証プロセスはログイン画面に対応していません。");break}
-				r.Cancelled,r.Reused,err=s.EnsureWindow(call)
+				r.Cancelled,r.Reused,err=s.EnsureWindow(withWindowOwner(call,c))
 			}else{r.Cancelled,r.Reused,err=s.Backend.Ensure(call)}
 		case "capture":
 			if s.Backend.State()!=vrchatapi.AuthAuthenticated{err=fmt.Errorf("認証済みセッションが必要です。");break}

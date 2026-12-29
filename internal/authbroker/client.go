@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"slices"
 	"time"
 
 	"github.com/hatolife/VRCWorldStorage/internal/buildinfo"
@@ -57,9 +58,10 @@ func(c *Client)call(ctx context.Context,q Request,out any)(Response,error){
 }
 func(c *Client)Status(ctx context.Context)(Response,error){return c.call(ctx,Request{Operation:"status"},nil)}
 func (r Response) SupportsWindow()bool{
-	for _,cap:=range r.Capabilities{if cap=="ensure-window"{return true}}
-	return false
+	return slices.Contains(r.Capabilities,"ensure-window")
 }
+func (r Response) SupportsOwnedWindow()bool{return r.SupportsWindow()&&slices.Contains(r.Capabilities,"owned-window")}
+func (c *Client) PreferWindow(){c.window=c.Info.SupportsWindow()}
 func (c *Client) Ensure(ctx context.Context)(Response,error){
 	op:="ensure"
 	if c.window{op="ensure-window"}

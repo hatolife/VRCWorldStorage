@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/hatolife/VRCWorldStorage/internal/authbroker"
 	"golang.org/x/sys/windows"
 )
 
@@ -27,6 +28,7 @@ const (
 	wmClose        = 0x10
 	wmResult       = 0x8001
 	wmSmokeTimeout = 0x8002
+	wmNativeModal  = 0x8003
 )
 
 type point struct{ X, Y int32 }
@@ -71,7 +73,7 @@ func (h *host) createWindow() error {
 	if err := windows.GetModuleHandleEx(windows.GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, nil, &module); err != nil {
 		return err
 	}
-	wc := windowClass{Name: u16("VRCWorldStorage.Library"), Instance: module, Procedure: windows.NewCallback(h.wndProc)}
+	wc := windowClass{Name: u16(authbroker.LibraryWindowClass), Instance: module, Procedure: windows.NewCallback(h.wndProc)}
 	wc.Size = uint32(unsafe.Sizeof(wc))
 	wc.Cursor, _, _ = user32.NewProc("LoadCursorW").Call(0, 32512)
 	wc.Icon, _, _ = user32.NewProc("LoadIconW").Call(uintptr(module), 1)
@@ -94,12 +96,21 @@ func (h *host) createWindow() error {
 		return fmt.Errorf("ウィンドウを作成できません。%w", err)
 	}
 	h.hwnd = hwnd
-	dark := int32(1)
+	h.setTheme(true)
+	return nil
+}
+func (h *host) setTheme(darkMode bool) {
+	dark := int32(0)
+	theme := uintptr(authbroker.LightTheme)
+	if darkMode {
+		dark = 1
+		theme = authbroker.DarkTheme
+	}
+	user32.NewProc("SetPropW").Call(h.hwnd, uintptr(unsafe.Pointer(u16(authbroker.LibraryTheme))), theme)
 	dwm := windows.NewLazySystemDLL("dwmapi.dll").NewProc("DwmSetWindowAttribute")
 	if dwm.Find() == nil {
-		dwm.Call(hwnd, 20, uintptr(unsafe.Pointer(&dark)), unsafe.Sizeof(dark))
+		dwm.Call(h.hwnd, 20, uintptr(unsafe.Pointer(&dark)), unsafe.Sizeof(dark))
 	}
-	return nil
 }
 func (h *host) dip(n int32) int32 { return n * int32(h.dpi) / 96 }
 func (h *host) wndProc(hwnd uintptr, msg uint32, w uintptr, l unsafe.Pointer) uintptr {
@@ -124,6 +135,21 @@ func (h *host) wndProc(hwnd uintptr, msg uint32, w uintptr, l unsafe.Pointer) ui
 		if h.web != nil && h.web.GetController() != nil {
 			_ = h.web.NotifyParentWindowPositionChanged()
 		}
+	case 0x0a: // WM_ENABLE
+		// Do not call into WebView2 during a synchronous cross-process
+		// window notification. Let the UI thread handle the change later.
+		if h.ready {
+			postMessage.Call(hwnd, wmNativeModal, w, 0)
+		}
+	case wmNativeModal:
+		if h.ready && h.web != nil {
+			if w == 0 {
+				h.web.Eval("window.receiveDesktop({nativeModal:true})")
+			} else {
+				h.web.Eval("window.receiveDesktop({nativeModal:false})")
+			}
+		}
+		return 0
 	case wmResult:
 		select {
 		case result := <-h.messages:
@@ -148,6 +174,7 @@ func (h *host) wndProc(hwnd uintptr, msg uint32, w uintptr, l unsafe.Pointer) ui
 		destroyWindow.Call(hwnd)
 		return 0
 	case 2:
+		user32.NewProc("RemovePropW").Call(hwnd, uintptr(unsafe.Pointer(u16(authbroker.LibraryTheme))))
 		postQuit.Call(0)
 		return 0 // WM_DESTROY
 	}

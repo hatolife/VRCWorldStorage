@@ -36,11 +36,19 @@ const post = message => window.chrome.webview.postMessage(message)
 function rpc(action,fields={}) {
   const seq=++counter
   return new Promise((resolve,reject)=>{
-    reqs.set(seq,{resolve,reject})
+    const mayOpenLogin=['login','official','worldTags'].includes(action)
+    reqs.set(seq,{resolve,reject,mayOpenLogin})
     post(JSON.stringify({seq,action,...fields}))
   })
 }
 window.receiveDesktop = r => {
+  if(typeof r.nativeModal==='boolean'){
+    // Keep the existing backdrop, form values and focus target under the
+    // native login dialog. Other Windows dialogs do not affect this state.
+    const login=[...reqs.values()].some(q=>q.mayOpenLogin)
+    document.body.classList.toggle('native-modal',r.nativeModal&&login)
+    return
+  }
   if(r.imageProgress){onImageProgress(r.imageProgress);return}
   if(r.tagProgress){onTagProgress(r.tagProgress);return}
   if (r.progress) {
@@ -51,6 +59,7 @@ window.receiveDesktop = r => {
   const pending=reqs.get(r.seq)
   if(!pending)return
   reqs.delete(r.seq)
+  if(pending.mayOpenLogin)document.body.classList.remove('native-modal')
   if(r.error)pending.reject(new Error(r.error));else pending.resolve(r.result)
 }
 function setDirty(v){
@@ -168,7 +177,10 @@ function trail(p){
 function currentTitle(){return tag?'#'+tag:folderName(area)}
 const lightMode=window.matchMedia('(prefers-color-scheme: light)')
 function setTheme(){
-  document.documentElement.dataset.theme=db.preferences.theme==='system'?(lightMode.matches?'light':'dark'):db.preferences.theme
+  const theme=db.preferences.theme==='system'?(lightMode.matches?'light':'dark'):db.preferences.theme
+  if(document.documentElement.dataset.theme===theme)return
+  document.documentElement.dataset.theme=theme
+  post('theme-'+theme)
 }
 lightMode.addEventListener('change',()=>{if(db)setTheme()})
 function indexWorld(w){
@@ -816,7 +828,7 @@ function tagOptions(worlds,scope=picked.size&&worlds.some(w=>picked.has(w.id))?'
  </select></label>`:`<p>表示中の取得候補　${number(worlds.length)} 件</p>`}
  <label class="field">今回の取得件数<input name="limit" type="number" min="1" max="${limit}" value="${limit}" required>
  <small>一覧の順に 1 秒に 1 件程度、1 回 400 件まで。途中で中止できます。</small></label>
- ${hint('本人利用向けの試験機能です。利用条件を確認し、必要な場合は別画面でログインしてください。')}`,
+ ${hint('本人利用向けの試験機能です。利用条件を確認し、ログインを求められたらダイアログに入力してください。')}`,
  '取得する',form=>{
   const count=Number(form.get('limit'))
   if(!Number.isInteger(count)||count<1||count>limit)throw Error('取得件数を確認してください。')
@@ -953,13 +965,15 @@ async function session(){
  const logged=status.state==='authenticated'
  const connected=status.state!=='disconnected'
  const old=connected&&!status.window
+ const standalone=connected&&status.window&&!status.ownedWindow
  dialog('ログイン管理',`<div class="point account-state">${icon('account',21)}<strong>VRChat</strong><span class="spacer"></span><strong>${logged?'ログイン済み':connected?'未ログイン':'未接続'}</strong></div>
  ${old?hint('以前の常駐認証に接続しています。現在のセッションはそのまま使えます。新しいログイン画面、グループの表示名、ワールドタグを使うには、ログアウトしてからここで再度ログインしてください。','warn'):''}
+ ${standalone?hint(logged?'以前の認証プログラムに接続中です。今のログイン状態はそのまま使えます。ここでログアウトしてからログインすると、本体の中央にログイン画面が開きます。':'以前の認証プログラムに接続中です。「常駐認証を終了」を選んでからログインすると、本体の中央にログイン画面が開きます。'):''}
  ${logged?hint('アプリを閉じてもログイン状態は維持されます。'):hint('本人利用向けの試験機能です。利用条件を確認し、ご本人のアカウントでご利用ください。')}
- ${!logged?`<p>認証情報は専用の${old?'コンソール':'ログイン画面'}に入力してください。ログインだけではお気に入りを読み取ったり変更したりしません。</p>`:''}
+ ${!logged?`<p>${old?'認証用コンソール':'ログインダイアログ'}に入力してください。ログインだけではお気に入りを読み取ったり変更したりしません。</p>`:''}
  ${connected?button('logout',logged?'ログアウトして常駐認証を終了':'常駐認証を終了','logout','compact'):''}`,
  logged?'':'ログイン',async()=>{await rpc('login');await session()})
- modal.dataset.progress='別の認証画面でログインしてください'
+ modal.dataset.progress='VRChat のログイン状態を確認しています'
 }
 async function compareDialog(){
  await reload()
@@ -985,7 +999,7 @@ async function syncDialog(){
 }
 function official(mode='read'){
  if(db.pending){toast('「VRChat に反映」で途中の処理を確認してください。',true);return}
- dialog('公式のお気に入りを読み取る',`<p>VRChat に接続し、本人のグループ・所属・ワールド情報をこの PC に保存します。認証が必要な場合は別ウィンドウでログインしてください。</p>
+ dialog('公式のお気に入りを読み取る',`<p>VRChat に接続し、本人のグループ・所属・ワールド情報をこの PC に保存します。認証が必要な場合はログインダイアログが開きます。</p>
  ${!db.hasBaseline?hint('初回は、ローカルに同じワールドがある場合に公式の分類へ移します。','warn'):''}
  ${hint('本人利用向けの試験機能です。利用条件上許容される場合のみ実行してください。公式側の書き込みは行いません。')}
  ${imageOption('VRChat')}`,
