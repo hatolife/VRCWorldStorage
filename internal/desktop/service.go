@@ -198,7 +198,7 @@ func (s *Service) execute(ctx context.Context, q Request) (any, error) {
 		}
 		return true, nil
 	case "move", "restore", "removeFolder":
-		return s.preview(q)
+		return s.preview(ctx, q)
 	case "applyEdit":
 		if s.edit == nil || q.Token == "" || q.Token != s.editToken {
 			return nil, fmt.Errorf("もう一度変更内容を確認してください。")
@@ -216,18 +216,16 @@ func (s *Service) execute(ctx context.Context, q Request) (any, error) {
 			return nil, fmt.Errorf("分類を更新できません。再読み込みして、復元ポイントを確認してください。%w", err)
 		}
 		return len(result.RetainedDirectories), nil
-	case "checkpoint":
-		if err := s.checkPending(); err != nil {
-			return nil, err
-		}
-		if _, err := s.unchanged(q.Revision); err != nil {
-			return nil, err
-		}
+	case "backup":
 		s.clear()
-		if _, err := favorites.Checkpoint(s.root, time.Now(), false); err != nil {
-			return nil, fmt.Errorf("復元ポイントを作成できません。分類や大きな差分を確認してください。%w", err)
+		saved, err := favorites.SaveBackup(ctx, s.root, q.Source)
+		if err != nil {
+			return nil, fmt.Errorf("ZIP を保存できません。%w", err)
 		}
-		return true, nil
+		s.log(diagnostic.Info, "backup scope=%s worlds=%d bytes=%d", saved.Scope, saved.Count, saved.Bytes)
+		return saved, nil
+	case "listBackups":
+		return favorites.ListBackups(s.root)
 	case "open":
 		return true, s.open(q)
 	case "import", "thumbnails", "official", "sync", "recovery", "resume", "rollback", "session", "login", "logout":
@@ -250,7 +248,7 @@ func (s *Service) checkPending() error {
 	}
 	return nil
 }
-func (s *Service) preview(q Request) (Preview, error) {
+func (s *Service) preview(ctx context.Context, q Request) (Preview, error) {
 	s.clear()
 	var v Preview
 	if err := s.checkPending(); err != nil {
@@ -263,7 +261,11 @@ func (s *Service) preview(q Request) (Preview, error) {
 	var p favorites.EditPlan
 	switch q.Action {
 	case "restore":
-		p, err = favorites.PlanRestore(s.root, q.Generation)
+		if strings.HasSuffix(q.Generation, ".zip") {
+			p, err = favorites.PlanZIPRestore(ctx, s.root, q.Generation, current)
+		} else {
+			p, err = favorites.PlanRestore(s.root, q.Generation)
+		}
 	case "removeFolder":
 		p, err = favorites.PlanEmptyFolderRemoval(s.root, current, q.Destination)
 	default:
@@ -322,7 +324,10 @@ func (s *Service) open(q Request) error {
 	case "favorites":
 		target = filepath.Join(s.root, "favorites")
 	case "backups":
-		target = filepath.Join(s.root, "data", "recovery", "favorites")
+		target = favorites.BackupDir(s.root)
+		if err := safepath.EnsureDir(target); err != nil {
+			return fmt.Errorf("ZIP の保存先を準備できません。")
+		}
 	case "logs":
 		target = filepath.Join(s.root, "data", "logs")
 	case "folder":
