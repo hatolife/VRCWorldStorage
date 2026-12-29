@@ -19,4 +19,10 @@ go.mod の間接依存と実行バイナリの依存は必ずしも一致しな�
 
 この確認は同梱したライセンス原文を対象とする。依存の全ソースファイルに埋め込まれた個別著作権の網羅的な法務監査ではない。依存更新時は再確認する。VRCX-0 は上流スキーマを調査しただけで Rust ソースを同梱しない。
 
-描画済みページ取得では github.com/gorilla/websocket v1.5.3（BSD-2-Clause）を追加する。既存の依存ライセンス収集で LICENSE を同梱する。ブラウザーは端末にインストールされたものを起動し、ZIP には含めない。実際の収集は当該 CI を確認する。
+## デスクトップ版の配布
+
+Windows 版で github.com/wailsapp/go-webview2 v1.0.22 と同モジュール内の webviewloader を利用する。配布試験でルートの LICENSE と webviewloader/LICENSE の両方を確認する。golang.org/x/sys v0.27.0 は LICENSE と PATENTS、github.com/Microsoft/go-winio v0.6.2 は LICENSE を収集する。WebView2 ランタイム本体は端末のものを利用する。
+
+アイコンと Windows リソースを作る開発用ツールは github.com/tc-hib/winres と golang.org/x/image/vector を使用する。ツールと Playwright は ZIP に含めない。梱包の依存一覧は製品コマンドを対象とし、開発ツールを区別する。
+
+描画済みページ取得では github.com/gorilla/websocket v1.5.3 を使用し、AUTHORS と LICENSE を同梱する。ブラウザーは ZIP に含めない。

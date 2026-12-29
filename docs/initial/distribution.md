@@ -8,12 +8,14 @@
 
 GitHub Releases から Windows 用 ZIP を取得し、任意のフォルダに展開して使用する。インストーラー、管理者権限、Git、Python 等の開発環境を製品版の前提としない。実行ファイルが複数ある場合も原則一つの ZIP にまとめる。
 
-最上位は普段ユーザーが操作する BAT、導入説明、favorites/ とする。実行ファイル、DLL 等の必要な依存物、ライセンスと第三者通知、詳細資料、ビルド情報は _app/ にまとめる。ライセンス上必要な表示・配置条件は優先する。使用不能な機能の BAT は配布しない。
+最上位には `VRCWorldStorage.exe`、`README.txt`、`GUI.md`、操作・試験用の手順、クリック用 BAT を配置する。GUI は端末の WebView2 ランタイムを使用し、同梱の各ツールは `_app/` から起動する。ライセンス上必要な表示・配置条件は優先する。使用不能な機能の BAT は配布しない。
 
 展開後に初期化した状態の例（将来機能を含む。対応機能を実装するまでは該当 BAT・生成物を配布・生成しない。括弧内は説明であり実ファイル名ではない）:
 
     VRCWorldStorage.v0.0.1.20261129-093000.c3d4e5f/
-        はじめに.txt
+        VRCWorldStorage.exe
+        README.txt
+        GUI.md
         00 - 過去バージョンからデータを取得.bat
         01 - VRCXから取得.bat
         02 - 取得データを取り込む.bat
@@ -28,6 +30,7 @@ GitHub Releases から Windows 用 ZIP を取得し、任意のフォルダに�
             Local/
         data/
             config.json
+            personal.json
             raw/
             worlds/
             groups.json
