@@ -41,7 +41,7 @@ _app\vrcws.exe image save WORLD_ID thumbnail "D:\image.png"
 _app\vrcws.exe image icon WORLD_ID
 ```
 
-既存の world.json がある ID に対して PNG/JPEG を実体検証し、data/worlds/<id>/images/<kind>/ に原本と SHA-256・保存日時・形式を記録する。kind は thumbnail または image。最初の正常な画像は変更しない。同一画像の再保存は無操作。ICO は 64×64 の PNG 内包形式で data/cache/icons/<id>.ico に再生成する。模擬 HTTP による取得・中断再開は実装済み。実サービスからの取得と Explorer 表示の実機確認は未完了。明示的な最新画像更新は初期後の候補。
+既存の world.json がある ID に対して PNG/JPEG を実体検証し、data/worlds/<id>/images/<kind>/ に原本と SHA-256・保存日時・形式を記録する。kind は thumbnail または image。最初の正常な画像は変更しない。同一画像の再保存は無操作。ICO は 64×64 の PNG 内包形式で data/cache/icons/<id>.ico に再生成する。模擬 HTTP による取得・中断再開は実装済み。公開サムネイルの実取得と ICO 参照の更新は Windows 実機で確認済み。明示的な最新画像更新は初期後の候補。
 
 ## 分類の作成・検証（C03/C04）
 
@@ -108,7 +108,9 @@ _app\vrcws.exe mock demo
 
 ## 公開画像の取得試験
 
-新しい ZIP の展開先には以前のビルドの分類は自動継承されない。必ず同じ展開先で 12 を実行してから 14 を起動する。未準備の場合は 12 を案内して停止し、分類を暗黙に生成しない。12 の後で 14 - fetch-thumbnails.bat をクリックすると、保存済み正本の releaseStatus が public のワールドの許可済み HTTPS サムネイル URL に GET する。既存画像は再取得しない。認証情報、Cookie、プロキシ、任意の初期 URL は使用しない。画像配信先の HTTPS リダイレクトは最大 9 回許可し、認証・参照元情報を転送せず、ローカルネットワークへの接続を拒否する。1 回の既定上限は 20 リクエスト、明示 --limit 1〜400、直前の応答完了から最低 2 秒、並列なし。404 は未取得として継続、その他の異常 HTTP や通信エラーは再送せず停止する。特に 429 時は再実行を急がない。User-Agent は製品名・版・問い合わせ先の公開 Issue URL。公開画像でも認証が必要な場合は取得しない。取得済み画像を保存し、ICO と既存参照のアイコン欄を更新する。分類の移動・削除は行わない。非公開・公開状態不明、未対応 URL は除外する。プレビューの Eligible、SkippedNonPublic、UnsupportedURL、実行時の Requests、Downloaded、NotFound、Deferred、Stopped を確認する。この操作は公式アカウントへ変更を加えない。
+新しい ZIP の展開先には以前のビルドの分類は自動継承されない。必ず同じ展開先で 12 を実行してから 14 を起動する。未準備の場合は 12 を案内して停止し、分類を暗黙に生成しない。12 の後で 14 - fetch-thumbnails.bat をクリックすると、保存済み正本の releaseStatus が public のワールドの許可済み HTTPS サムネイル URL に GET する。既存画像は再取得しない。認証情報、Cookie、プロキシ、任意の初期 URL は使用しない。画像配信先の HTTPS リダイレクトは最大 9 回許可し、認証・参照元情報を転送せず、ローカルネットワークへの接続を拒否する。1 回の既定上限は 20 リクエスト、明示 --limit 1〜400、一括処理内では次の画像の取得開始まで前の開始から最低 1 秒空け、並列取得しない。遅い場合は応答を待つ。404 は未取得として継続、その他の異常 HTTP や通信エラーは再送せず停止する。特に 429 時は再実行を急がない。User-Agent は製品名・版・問い合わせ先の公開 Issue URL。公開画像でも認証が必要な場合は取得しない。取得済み画像を保存し、ICO と既存参照のアイコン欄を更新する。分類の移動・削除は行わない。非公開・公開状態不明、未対応 URL は除外する。プレビューの Eligible、SkippedNonPublic、UnsupportedURL、実行時の Requests、Downloaded、NotFound、Deferred、Stopped を確認する。この操作は公式アカウントへ変更を加えない。
+
+GUI では確認した対象の ID のみを表示順に処理し、アイコン修復もその範囲に限定する。HTTP 404 の場合は `data/cache/thumbnail-404` にワールド ID と取得先 URL の組み合わせを SHA-256 で識別した空のファイルを作成する。GUI の一括取得では同じ組み合わせを除外し、詳細の「再試行」や取得先変更後の一括取得は可能。明示的な CLI 実行では 404 の履歴があっても再確認する。
 
 詳細画面の「画像を取得」では分類済みの 1 件に限定する。CLI は `_app\vrcws.exe fetch-thumbnails --world-id WORLD_ID` で候補を確認し、取得するときだけ `--apply` を付ける。選択した ID が不正または未分類なら中止し、ほかのワールドの画像やアイコンは変更しない。
 
