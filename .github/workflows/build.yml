@@ -35,7 +35,11 @@ jobs:
       - run: go mod tidy -diff
       - run: go mod verify
       - name: Current development tests
-        run: go test ./internal/worldimage ./internal/vrchatapi ./cmd/vrcws-fetch-thumbnails ./cmd/vrcws-api-probe ./cmd/vrcws-auth-session ./cmd/vrcws-auth ./internal/authbroker ./cmd/vrcws-check ./cmd/vrcws-raw ./internal/archive ./internal/officialsync ./internal/syncplan
+        run: go test ./internal/desktop ./internal/favorites ./cmd/vrcws-gui ./internal/worldimage ./internal/thumbnails ./internal/vrchatapi ./cmd/vrcws-fetch-thumbnails ./cmd/vrcws-api-probe ./cmd/vrcws-auth-session ./cmd/vrcws-auth ./internal/authbroker ./cmd/vrcws-check ./cmd/vrcws-raw ./internal/archive ./internal/officialsync ./internal/syncplan
+      - name: Offline desktop library interactions
+        run: |
+          python -m pip install playwright==1.56.0
+          python tools/test_desktop.py --channel msedge
       - name: Historical regression
         if: inputs.full
         run: |

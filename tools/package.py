@@ -82,6 +82,18 @@ def copy_licenses(repo, app, env):
 			print("END LICENSE " + path.relative_to(target).as_posix())
 
 
+def build_desktop(repo, root, env, ldflags, identifier):
+	# ソースツリーに生成物を残さず、Windows 版だけにアイコンと DPI 情報を埋め込む。
+	with tempfile.TemporaryDirectory(dir=repo / "dist") as temp:
+		work = Path(temp)
+		shutil.copytree(repo / "cmd" / "vrcws-gui", work / "gui")
+		resource = work / "gui" / "rsrc_windows_amd64.syso"
+		subprocess.run(["go", "run", "./tools/windows-resource", str(resource), identifier], cwd=repo, check=True)
+		subprocess.run(["go", "build", "-trimpath", "-ldflags", ldflags + " -H=windowsgui",
+			"-o", str(root / "VRCWorldStorage.exe"), "./" + (work / "gui").relative_to(repo).as_posix()],
+			cwd=repo, env=env, check=True)
+
+
 def main():
 	parser = argparse.ArgumentParser()
 	parser.add_argument("--full", action="store_true", help="run all historical package regression checks")
@@ -101,12 +113,15 @@ def main():
 		env = dict(os.environ, GOOS="windows", GOARCH="amd64", CGO_ENABLED="0")
 		ldflags = f"-X github.com/hatolife/VRCWorldStorage/internal/buildinfo.Commit={sha[:7]} -X github.com/hatolife/VRCWorldStorage/internal/buildinfo.Timestamp={stamp:%Y%m%d-%H%M%S}"
 		# 共通依存のビルドを一度の Go コマンドにまとめる。
-		subprocess.run(["go", "build", "-trimpath", "-ldflags", ldflags, "-o", str(app) + os.sep, "./cmd/..."], cwd=repo, env=env, check=True)
+		commands = ["./cmd/" + p.name for p in sorted((repo / "cmd").iterdir()) if p.is_dir() and p.name != "vrcws-gui"]
+		subprocess.run(["go", "build", "-trimpath", "-ldflags", ldflags, "-o", str(app) + os.sep, *commands], cwd=repo, env=env, check=True)
+		build_desktop(repo, root, env, ldflags, identifier)
 		shutil.copy2(repo / "LICENSE", app / "LICENSE")
 		copy_licenses(repo, app, env)
 		shutil.copytree(repo / "docs", app / "docs")
 		(app / "build-info.json").write_text(json.dumps({"version": version, "timestamp": stamp.isoformat(), "commit": sha, "os": "windows", "arch": "amd64", "identifier": identifier}, indent="\t") + "\n", encoding="utf-8")
-		(root / "README.txt").write_text("Development build. v0.0.1. No backward compatibility except the resident authentication protocol.\nDouble-click 00 - check-all.bat for current checks including live read-only requests and optional personal authentication experiment. BAT files require no arguments. Run 03 - config-ui.bat for settings.\nSee CHECK.md for the real-machine checklist and USAGE.md for commands.\n", encoding="utf-8")
+		shutil.copy2(repo / "docs" / "initial" / "desktop.md", root / "GUI.md")
+		(root / "README.txt").write_text("VRCWorldStorage v0.0.1 開発版\nVRCWorldStorage.exe を起動してください。使い方は GUI.md をご覧ください。\n_app は同じ場所に置いてください。配布ごとに保存データは独立します。\n00 - check-all.bat は通信を含む開発用試験です。詳細は CHECK.md / USAGE.md を参照してください。\n", encoding="utf-8-sig")
 		write_bat(root / "03 - config-ui.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." config ui')
 		write_bat(root / "00 - check-all.bat", 'if "%VRCWS_CI_OFFLINE%"=="1" (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." check --no-explorer\n) else (\n\t"%~dp0_app\\vrcws.exe" --root "%~dp0." check --apply\n)')
 		write_bat(root / "12 - prepare-local.bat", '"%~dp0_app\\vrcws.exe" --root "%~dp0." prepare-local')
@@ -123,6 +138,10 @@ def main():
 					z.write(path, path.relative_to(root).as_posix())
 	with zipfile.ZipFile(target) as z:
 		names = set(z.namelist())
+		assert {"VRCWorldStorage.exe", "GUI.md"} <= names
+		assert "_app/vrcws-gui.exe" not in names
+		assert not any(n.startswith(("data/", "favorites/")) for n in names)
+		assert any("go-webview2@" in n and n.endswith("/webviewloader/LICENSE") for n in names)
 		for expected in ("_app/THIRD-PARTY-NOTICES.txt", "_app/licenses/Go/LICENSE", "_app/vrcws-vrcx0-export.exe", "USAGE.md", "CHECK.md", "_app/vrcws-image.exe", "_app/vrcws-favorites.exe", "_app/vrcws-mock.exe", "12 - prepare-local.bat", "13 - open-favorites.bat", "_app/vrcws-prepare-local.exe", "14 - fetch-thumbnails.bat", "_app/vrcws-fetch-thumbnails.exe", "15 - api-probe.bat", "_app/vrcws-api-probe.exe", "16 - auth-session.bat", "_app/vrcws-auth-session.exe", "17 - auth-control.bat", "_app/vrcws-auth.exe"):
 			if expected not in names:
 				raise RuntimeError(f"Missing package entry: {expected}")
@@ -191,6 +210,21 @@ def main():
 			assert all(f"{n} PASS" in share for n in check_numbers)
 			assert str(root) not in share and "wrld_" not in share and "usr_" not in share
 			assert len(list((report / "library" / "favorites").rglob("*.url"))) == 1
+			# Verify the single-world command before and after saving an offline fixture.
+			library_root = report / "library"
+			one = run("fetch-thumbnails", "--world-id", id1, work_root=library_root)
+			assert one["Eligible"] == 1 and one["Requests"] == 0
+			demo = run("mock", "demo", work_root=report / "gui-fixture")
+			picture = Path(demo["Root"]) / "data" / "worlds" / id1 / "images" / "thumbnail" / "original.png"
+			run("image", "save", id1, "thumbnail", str(picture), work_root=library_root)
+			one = run("fetch-thumbnails", "--world-id", id1, work_root=library_root)
+			assert one["Eligible"] == 0 and one["Existing"] == 1 and one["Requests"] == 0
+			# 同じ ZIP の合成データを、非表示の実ウィンドウで読み取る。外部接続は無効。
+			subprocess.run([str(root / "VRCWorldStorage.exe"), "--root", str(report / "library"), "--smoke"],
+				cwd=tmp, env=env, timeout=105, check=True)
+			assert any("WebView2 local image decoded" in log.read_text(encoding="utf-8")
+				for log in (library_root / "data" / "logs").glob("*/vrcws-gui.*.log"))
+			print("Packaged WebView2 library and local preview passed")
 			preview = json.loads((report / "14-preview.stdout.json").read_text(encoding="utf-8"))
 			assert preview["Eligible"] == 1 and preview["Requests"] == 0, preview
 			probe = json.loads((report / "15.stdout.json").read_text(encoding="utf-8"))
